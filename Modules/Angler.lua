@@ -1,0 +1,1063 @@
+local _, ns = ...
+
+local Angler = ns:RegisterModule("Angler", {
+    name = "Angler (Fishing Suite)",
+    description = "Floating fishing bar, Louder Splash audio, customizable 1-key cast & reel, gear auto-swap, Fish Codex & stats",
+})
+
+local LURES = {
+    { id = 6533, name = "Aquadynamic Fish Attractor", bonus = 100 },
+    { id = 7307, name = "Flesh Eating Worm",          bonus = 75  },
+    { id = 6532, name = "Bright Baubles",             bonus = 75  },
+    { id = 6530, name = "Nightcrawlers",              bonus = 50  },
+    { id = 6529, name = "Shiny Bauble",               bonus = 25  },
+}
+
+local FISH_CODEX = {
+    { id = 6291,  name = "Raw Brilliant Smallfish", zone = "Starter Lakes & Coast",       pct = "45%", cat = "Common" },
+    { id = 6303,  name = "Raw Slitherskin Mackerel",zone = "Low-level Saltwater",         pct = "42%", cat = "Common" },
+    { id = 6289,  name = "Raw Longjaw Mud Snapper", zone = "Barrens, Wetlands, Loch Modan", pct = "38%", cat = "Common" },
+    { id = 6358,  name = "Oily Blackmouth",         zone = "Darkshore, Wetlands, Ratchet",pct = "22%", cat = "Alchemy" },
+    { id = 6359,  name = "Firefin Snapper",         zone = "STV, Tanaris, Desolace",      pct = "20%", cat = "Alchemy" },
+    { id = 6522,  name = "Deviate Fish",            zone = "Wailing Caverns / Oasis",     pct = "30%", cat = "Alchemy" },
+    { id = 21071, name = "Raw Sagefish",            zone = "Alterac, Hillsbrad, Silverpine", pct = "25%", cat = "Cooking" },
+    { id = 21153, name = "Raw Greater Sagefish",    zone = "Azshara, STV, Feralas",       pct = "20%", cat = "Cooking" },
+    { id = 8365,  name = "Raw Mithril Head Trout",  zone = "Tanaris, Feralas, Hinterlands", pct = "28%", cat = "Cooking" },
+    { id = 13759, name = "Raw Nightfin Snapper",    zone = "Moonglade, Feralas, Felwood (Night)", pct = "24%", cat = "Cooking" },
+    { id = 13760, name = "Raw Sunscale Salmon",     zone = "Winterspring, Azshara, Feralas", pct = "24%", cat = "Cooking" },
+    { id = 13422, name = "Stonescale Eel",          zone = "Azshara, Tanaris, Feralas",   pct = "18%", cat = "Alchemy" },
+    { id = 13757, name = "Winter Squid",            zone = "Azshara, Tanaris, STV",       pct = "15%", cat = "Cooking" },
+    { id = 13888, name = "Darkclaw Lobster",        zone = "Azshara (Bay of Storms)",     pct = "16%", cat = "Cooking" },
+    { id = 6362,  name = "17 Pound Mud Snapper",    zone = "Hillsbrad, Wetlands",         pct = "0.5%",cat = "Rare" },
+    { id = 13880, name = "22 Pound Lobster",        zone = "Azshara",                     pct = "0.3%",cat = "Rare" },
+    { id = 6361,  name = "Raw Rainbow Fin Albacore",zone = "Wetlands, Darkshore, Ashenvale", pct = "28%", cat = "Cooking" },
+	{ id = 19970, name = "Arcanite Fishing Pole",       zone = "STV Extravaganza (+35 Fishing)",    pct = "Quest", cat = "Gear" },
+    { id = 19022, name = "Nat Pagle's Extreme Angler",  zone = "Quest: Hinterlands Snapjaws (+25)",pct = "Quest", cat = "Gear" },
+    { id = 6367,  name = "Big Iron Fishing Pole",       zone = "Desolace (Shellfish Traps +20)",   pct = "~3%",   cat = "Gear" },
+    { id = 19972, name = "Lucky Fishing Hat",           zone = "STV Extravaganza (+5 Fishing)",     pct = "Quest", cat = "Gear" },
+    { id = 19969, name = "Nat Pagle's Extreme Boots",   zone = "STV Extravaganza (+5 Fishing)",     pct = "Quest", cat = "Gear" },
+    { id = 19971, name = "High Test Eternium Line",     zone = "STV Extravaganza (+5 Pole Enchant)",pct = "Quest", cat = "Gear" },
+    { id = 6289,  name = "Where to Fish: Skill 1-150",  zone = "Elwynn / Durotar -> Barrens / Wetlands", pct = "Zone", cat = "Zones" },
+    { id = 8365,  name = "Where to Fish: Skill 150-225",zone = "Stranglethorn Vale / Tanaris / Desolace", pct = "Zone", cat = "Zones" },
+    { id = 13759, name = "Where to Fish: Skill 225-300",zone = "Azshara / Feralas / Winterspring",        pct = "Zone", cat = "Zones" },
+}
+
+local GEAR_SLOTS = { 16, 17, 1, 10, 8, 5 }
+
+local session = {
+    startTime = nil,
+    skillUps = 0,
+    catches = 0,
+    vendorValue = 0,
+    ahValue = 0,
+    lastCatch = "--",
+}
+
+local activeAnglerSub = "SESSION"
+local codexFilter = "ALL"
+local codexSearch = ""
+local splashActive = false
+local savedCVars = nil
+local swapBackAfterCombat = false
+
+local isChannelingFishing = false
+local savedSoftInteract = nil
+local lastBindMode = nil
+local lastBindKey = nil
+local listeningForKey = false
+
+local anglerPanel, widgetFrame, castBtn, lureBtn, keyOwner, keyBindBtn
+local subPanels, subNavBtns = {}, {}
+local codexRows = {}
+
+-- =========================
+-- HELPERS
+-- =========================
+local function GetDB()
+    JimJimCharDB.angler = JimJimCharDB.angler or {
+        fishingGear = {},
+        combatGear = {},
+        swapOnAggro = true,
+        swapBack = true,
+        louderSplash = true,
+        bgSound = true,
+        catchSound = true,
+        lureAlert = true,
+        spaceCast = true,
+        fishKey = "SPACE",
+        lifetime = { time = 0, catches = 0, vendor = 0, ah = 0 },
+    }
+    if not JimJimCharDB.angler.fishKey or JimJimCharDB.angler.fishKey == "" then
+        JimJimCharDB.angler.fishKey = "SPACE"
+    end
+    return JimJimCharDB.angler
+end
+
+local function GetItemPrice(itemID, link)
+    local ah, vendor = 0, 0
+    if C_Item and C_Item.GetItemInfo then
+        local _, _, _, _, _, _, _, _, _, _, sellPrice = C_Item.GetItemInfo(itemID)
+        vendor = sellPrice or 0
+    end
+    if AucAdvanced and AucAdvanced.API and AucAdvanced.API.GetMarketValue then
+        local ok, mv = pcall(AucAdvanced.API.GetMarketValue, link or ("item:" .. tostring(itemID)))
+        if ok and mv and mv > 0 then ah = math.floor(mv) end
+    end
+    return ah > 0 and ah or vendor, vendor
+end
+
+local function GetFishingSkill()
+    if not (GetProfessions and GetProfessionInfo) then return 0, 0 end
+    for i = 1, 6 do
+        local idx = select(i, GetProfessions())
+        if idx then
+            local name, _, skill, maxSkill = GetProfessionInfo(idx)
+            if name and string.lower(name) == "fishing" then
+                return skill or 0, maxSkill or 75
+            end
+        end
+    end
+    return 0, 0
+end
+
+local function IsFishingPoleEquipped()
+    local mhID = GetInventoryItemID("player", 16)
+    if not mhID or not C_Item or not C_Item.GetItemInfo then return false end
+    local _, _, _, _, _, _, itemSubType = C_Item.GetItemInfo(mhID)
+    if itemSubType and string.lower(itemSubType):find("fishing", 1, true) then
+        return true
+    end
+    local db = GetDB()
+    if db.fishingGear and db.fishingGear[16] and db.fishingGear[16] == mhID then
+        return true
+    end
+    return false
+end
+
+local function FindBestLureInBags()
+    if not (C_Item and C_Item.GetItemCount) then return nil end
+    for _, lure in ipairs(LURES) do
+        if (C_Item.GetItemCount(lure.id) or 0) > 0 then
+            return lure
+        end
+    end
+    return nil
+end
+
+local function FormatClock(sec)
+    sec = math.floor(sec or 0)
+    local h = math.floor(sec / 3600)
+    local m = math.floor((sec % 3600) / 60)
+    local s = sec % 60
+    if h > 0 then return string.format("%dh %dm", h, m) end
+    return string.format("%02d:%02d", m, s)
+end
+
+local function FormatKeyName(key)
+    if not key or key == "" then return "SPACE" end
+    if GetBindingText then
+        local pretty = GetBindingText(key)
+        if pretty and pretty ~= "" then return pretty end
+    end
+    return key
+end
+
+-- =========================
+-- LOUDER SPLASH AUDIO
+-- =========================
+local function EnableLouderSplash()
+    local db = GetDB()
+    if not db.louderSplash or splashActive then return end
+    splashActive = true
+    savedCVars = {
+        sfx = GetCVar("Sound_SFXVolume"),
+        music = GetCVar("Sound_MusicVolume"),
+        amb = GetCVar("Sound_AmbienceVolume"),
+        bg = GetCVar("Sound_EnableSoundWhenGameIsInBG"),
+    }
+    pcall(SetCVar, "Sound_SFXVolume", "1.0")
+    pcall(SetCVar, "Sound_MusicVolume", "0")
+    pcall(SetCVar, "Sound_AmbienceVolume", "0")
+    if db.bgSound then
+        pcall(SetCVar, "Sound_EnableSoundWhenGameIsInBG", "1")
+    end
+end
+
+local function RestoreSplashAudio()
+    if not splashActive or not savedCVars then return end
+    splashActive = false
+    pcall(SetCVar, "Sound_SFXVolume", savedCVars.sfx or "0.5")
+    pcall(SetCVar, "Sound_MusicVolume", savedCVars.music or "0.4")
+    pcall(SetCVar, "Sound_AmbienceVolume", savedCVars.amb or "0.4")
+    if savedCVars.bg then
+        pcall(SetCVar, "Sound_EnableSoundWhenGameIsInBG", savedCVars.bg)
+    end
+    savedCVars = nil
+end
+
+-- =========================
+-- GEAR SAVING & SWAPPING
+-- =========================
+local function SaveCurrentGear(targetKey)
+    local db = GetDB()
+    local set = {}
+    for _, slot in ipairs(GEAR_SLOTS) do
+        local id = GetInventoryItemID("player", slot)
+        if id then set[slot] = id end
+    end
+    db[targetKey] = set
+    ns:Print((targetKey == "fishingGear" and "Fishing" or "Combat") .. " gear set saved.")
+end
+
+local function FindItemInBags(itemID)
+    local maxBags = NUM_BAG_SLOTS or 4
+    for bag = 0, maxBags do
+        local slots = C_Container.GetContainerNumSlots(bag) or 0
+        for slot = 1, slots do
+            local info = C_Container.GetContainerItemInfo(bag, slot)
+            if info and info.itemID == itemID then
+                return bag, slot
+            end
+        end
+    end
+    return nil, nil
+end
+
+local function EquipGearSet(targetKey, weaponsOnly)
+    local db = GetDB()
+    local set = db[targetKey]
+    if not set or not next(set) then return false end
+
+    local slotsToSwap = weaponsOnly and { 16, 17 } or GEAR_SLOTS
+    for _, slot in ipairs(slotsToSwap) do
+        local wantID = set[slot]
+        if wantID and GetInventoryItemID("player", slot) ~= wantID then
+            local bag, bagSlot = FindItemInBags(wantID)
+            if bag and bagSlot then
+                pcall(function()
+                    ClearCursor()
+                    C_Container.PickupContainerItem(bag, bagSlot)
+                    EquipCursorItem(slot)
+                    ClearCursor()
+                end)
+            end
+        end
+    end
+    return true
+end
+
+-- =========================
+-- CUSTOMIZABLE 1-KEY BINDING (CAST + REEL)
+-- =========================
+local function StopKeyCapture()
+    if not listeningForKey then return end
+    listeningForKey = false
+    if keyBindBtn then
+        keyBindBtn:EnableKeyboard(false)
+        if keyBindBtn.SetPropagateKeyboardInput then
+            pcall(keyBindBtn.SetPropagateKeyboardInput, keyBindBtn, true)
+        end
+        keyBindBtn.txt:SetText(FormatKeyName(GetDB().fishKey))
+    end
+end
+
+local function UpdateFishKeyBinding()
+    if InCombatLockdown and InCombatLockdown() then return end
+    if not keyOwner then
+        keyOwner = CreateFrame("Frame", "JimJimAnglerKeyOwner", UIParent)
+    end
+
+    local db = GetDB()
+    local key = db.fishKey or "SPACE"
+    local shouldBind = Angler._enabled and db.spaceCast and (not listeningForKey)
+                       and widgetFrame and widgetFrame:IsShown() and IsFishingPoleEquipped()
+    local wantMode = shouldBind and (isChannelingFishing and "INTERACT" or "CAST") or "NONE"
+
+    if wantMode == lastBindMode and key == lastBindKey then return end
+    lastBindMode = wantMode
+    lastBindKey = key
+
+    ClearOverrideBindings(keyOwner)
+    if wantMode == "INTERACT" then
+        if not savedSoftInteract and GetCVar then
+            savedSoftInteract = GetCVar("SoftTargetInteract")
+            pcall(SetCVar, "SoftTargetInteract", "3")
+        end
+        SetOverrideBinding(keyOwner, true, key, "INTERACTTARGET")
+    elseif wantMode == "CAST" then
+        if not savedSoftInteract and GetCVar then
+            savedSoftInteract = GetCVar("SoftTargetInteract")
+            pcall(SetCVar, "SoftTargetInteract", "3")
+        end
+        SetOverrideBindingClick(keyOwner, true, key, "JimJimAnglerCastBtn")
+    else
+        if savedSoftInteract and SetCVar then
+            pcall(SetCVar, "SoftTargetInteract", savedSoftInteract)
+            savedSoftInteract = nil
+        end
+    end
+end
+
+-- =========================
+-- FLOATING FISHING WIDGET
+-- =========================
+local function RefreshWidget()
+    if not widgetFrame or not widgetFrame:IsShown() then return end
+    local db = GetDB()
+    local skill, maxSkill = GetFishingSkill()
+    widgetFrame.skillText:SetText(string.format("Fishing (%d / %d)", skill, maxSkill))
+
+    local lure = FindBestLureInBags()
+    if not (InCombatLockdown and InCombatLockdown()) and lureBtn then
+        if lure then
+            lureBtn:SetAttribute("type", "macro")
+            lureBtn:SetAttribute("macrotext", "/use item:" .. lure.id .. "\n/use 16")
+            lureBtn.lbl:SetText("Lure +" .. lure.bonus)
+            lureBtn:Enable()
+        else
+            lureBtn:SetAttribute("macrotext", "")
+            lureBtn.lbl:SetText("No Lure")
+        end
+    end
+
+	local hasEnchant, enchantMs = GetWeaponEnchantInfo()
+    if hasEnchant and enchantMs then
+        Angler._hadLure = true
+        widgetFrame.lureStatus:SetText(string.format("|cff44dd66Lure: %dm|r", math.ceil(enchantMs / 60000)))
+    else
+        if Angler._hadLure and db.lureAlert and IsFishingPoleEquipped() then
+            Angler._hadLure = false
+            ns:Print("|cffffcc33Your fishing lure has expired!|r")
+            if PlaySound then PlaySound((SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959, "Master") end
+        else
+            Angler._hadLure = false
+        end
+        widgetFrame.lureStatus:SetText("|cff888888No active lure|r")
+    end
+
+    local elapsed = session.startTime and math.max(1, GetTime() - session.startTime) or 0
+    local gph = elapsed >= 5 and math.floor((session.ahValue / elapsed) * 3600) or 0
+    widgetFrame.statsText:SetText(string.format(
+        "Skill-ups: |cff44dd66+%d|r   Catches: |cffffffff%d|r\nValue: %s   Est: %s/hr",
+        session.skillUps, session.catches, ns:FormatMoney(session.ahValue), ns:FormatMoney(gph)
+    ))
+    widgetFrame.lastCatch:SetText("Last: " .. session.lastCatch)
+
+    if keyBindBtn and not listeningForKey then
+        keyBindBtn.txt:SetText(FormatKeyName(db.fishKey))
+    end
+
+    UpdateFishKeyBinding()
+end
+
+local function CreateFishingWidget()
+    if widgetFrame then return widgetFrame end
+
+    local db = GetDB()
+    local f = CreateFrame("Frame", "JimJimFishingWidget", UIParent, BackdropTemplateMixin and "BackdropTemplate")
+    f:SetSize(300, 156)
+    f:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -30, -140)
+    f:SetFrameStrata("DIALOG")
+    f:SetToplevel(true)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetClampedToScreen(true)
+    f:Hide()
+    ns.UI:ApplyBackdrop(f, ns.UI.COLORS.bg, ns.UI.COLORS.border, 12)
+
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local p, _, rp, x, y = self:GetPoint()
+        db.widgetPos = { p, rp, x, y }
+    end)
+    if db.widgetPos then
+        local p = db.widgetPos
+        f:ClearAllPoints()
+        f:SetPoint(p[1] or "TOPRIGHT", UIParent, p[2] or "TOPRIGHT", p[3] or -30, p[4] or -140)
+    end
+
+    f.skillText = f:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    f.skillText:SetPoint("TOPLEFT", 12, -10)
+
+    f.lureStatus = f:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    f.lureStatus:SetPoint("TOPRIGHT", -28, -12)
+
+    local closeBtn = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    closeBtn:SetPoint("TOPRIGHT", -2, -2)
+    closeBtn:SetScript("OnClick", function()
+        StopKeyCapture()
+        f:Hide()
+        RestoreSplashAudio()
+        UpdateFishKeyBinding()
+    end)
+
+    -- 4 Quick Action Buttons
+    castBtn = CreateFrame("Button", "JimJimAnglerCastBtn", f, "SecureActionButtonTemplate,BackdropTemplate")
+    castBtn:SetSize(64, 26)
+    castBtn:SetPoint("TOPLEFT", 10, -34)
+    castBtn:RegisterForClicks("LeftButtonUp")
+    castBtn:SetAttribute("type", "spell")
+    castBtn:SetAttribute("spell", "Fishing")
+    ns.UI:ApplyBackdrop(castBtn, { 0.14, 0.24, 0.34, 0.95 }, { 0.35, 0.65, 0.95, 0.95 }, 8)
+    local ct = castBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    ct:SetPoint("CENTER")
+    ct:SetText("Cast")
+
+    lureBtn = CreateFrame("Button", "JimJimAnglerLureBtn", f, "SecureActionButtonTemplate,BackdropTemplate")
+    lureBtn:SetSize(74, 26)
+    lureBtn:SetPoint("LEFT", castBtn, "RIGHT", 5, 0)
+    lureBtn:RegisterForClicks("LeftButtonUp")
+    ns.UI:ApplyBackdrop(lureBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
+    lureBtn.lbl = lureBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    lureBtn.lbl:SetPoint("CENTER")
+    lureBtn.lbl:SetText("Lure")
+
+    f.gearBtn = CreateFrame("Button", nil, f, BackdropTemplateMixin and "BackdropTemplate")
+    f.gearBtn:SetSize(64, 26)
+    f.gearBtn:SetPoint("LEFT", lureBtn, "RIGHT", 5, 0)
+    ns.UI:ApplyBackdrop(f.gearBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
+    f.gearBtn.lbl = f.gearBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    f.gearBtn.lbl:SetPoint("CENTER")
+    f.gearBtn.lbl:SetText("Gear")
+    f.gearBtn:SetScript("OnClick", function()
+        if InCombatLockdown and InCombatLockdown() then return end
+        if IsFishingPoleEquipped() then
+            EquipGearSet("combatGear", false)
+            RestoreSplashAudio()
+        else
+            EquipGearSet("fishingGear", false)
+        end
+        C_Timer.After(0.2, RefreshWidget)
+    end)
+
+    f.splashBtn = CreateFrame("Button", nil, f, BackdropTemplateMixin and "BackdropTemplate")
+    f.splashBtn:SetSize(62, 26)
+    f.splashBtn:SetPoint("LEFT", f.gearBtn, "RIGHT", 5, 0)
+    f.splashBtn.lbl = f.splashBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    f.splashBtn.lbl:SetPoint("CENTER")
+    f.splashBtn.lbl:SetText("Splash")
+    f.splashBtn:SetScript("OnClick", function()
+        if splashActive then RestoreSplashAudio() else EnableLouderSplash() end
+        RefreshWidget()
+    end)
+
+    f.statsText = f:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    f.statsText:SetPoint("TOPLEFT", 12, -68)
+    f.statsText:SetJustifyH("LEFT")
+
+    f.lastCatch = f:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    f.lastCatch:SetPoint("TOPLEFT", 12, -100)
+    f.lastCatch:SetWidth(276)
+    f.lastCatch:SetJustifyH("LEFT")
+
+    -- Customizable 1-Key Toggle + Keybind Picker
+    local keyCB = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+    keyCB:SetSize(20, 20)
+    keyCB:SetPoint("BOTTOMLEFT", 10, 9)
+    keyCB:SetChecked(db.spaceCast ~= false)
+    local keyLbl = keyCB:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    keyLbl:SetPoint("LEFT", keyCB, "RIGHT", 4, 0)
+    keyLbl:SetText("1-Key cast & reel:")
+    keyCB:SetScript("OnClick", function(self)
+        db.spaceCast = self:GetChecked() and true or false
+        UpdateFishKeyBinding()
+    end)
+
+    keyBindBtn = CreateFrame("Button", nil, f, BackdropTemplateMixin and "BackdropTemplate")
+    keyBindBtn:SetSize(112, 22)
+    keyBindBtn:SetPoint("BOTTOMRIGHT", -10, 8)
+    ns.UI:ApplyBackdrop(keyBindBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
+    keyBindBtn.txt = keyBindBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    keyBindBtn.txt:SetPoint("CENTER")
+    keyBindBtn.txt:SetText(FormatKeyName(db.fishKey))
+
+    local function SaveCapturedBind(rawKey)
+        local prefix = ""
+        if IsAltKeyDown and IsAltKeyDown() then prefix = prefix .. "ALT-" end
+        if IsControlKeyDown and IsControlKeyDown() then prefix = prefix .. "CTRL-" end
+        if IsShiftKeyDown and IsShiftKeyDown() then prefix = prefix .. "SHIFT-" end
+        db.fishKey = prefix .. rawKey
+        StopKeyCapture()
+        lastBindMode = nil
+        UpdateFishKeyBinding()
+        ns:Print("Fishing 1-key bound to: |cffe6c052" .. FormatKeyName(db.fishKey) .. "|r")
+    end
+
+    keyBindBtn:SetScript("OnClick", function(self)
+        if InCombatLockdown and InCombatLockdown() then
+            ns:Print("Cannot change keybind during combat.")
+            return
+        end
+        if listeningForKey then
+            StopKeyCapture()
+            UpdateFishKeyBinding()
+            return
+        end
+        listeningForKey = true
+        lastBindMode = nil
+        UpdateFishKeyBinding()
+        self.txt:SetText("|cffffd700Press key...|r")
+        self:EnableKeyboard(true)
+        if self.SetPropagateKeyboardInput then
+            pcall(self.SetPropagateKeyboardInput, self, false)
+        end
+    end)
+
+    keyBindBtn:SetScript("OnKeyDown", function(_, key)
+        if not listeningForKey then return end
+        if key == "LSHIFT" or key == "RSHIFT" or key == "LCTRL" or key == "RCTRL" or key == "LALT" or key == "RALT" or key == "UNKNOWN" then
+            return
+        end
+        if key == "ESCAPE" then
+            StopKeyCapture()
+            UpdateFishKeyBinding()
+            return
+        end
+        SaveCapturedBind(key)
+    end)
+
+    keyBindBtn:SetScript("OnMouseDown", function(_, button)
+        if not listeningForKey then return end
+        if button == "LeftButton" then return end
+        if button == "RightButton" then
+            StopKeyCapture()
+            UpdateFishKeyBinding()
+            return
+        end
+        local map = { MiddleButton = "BUTTON3", Button4 = "BUTTON4", Button5 = "BUTTON5" }
+        local mapped = map[button] or string.upper(button)
+        SaveCapturedBind(mapped)
+    end)
+
+    keyBindBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText("Click to bind fishing key", 1, 0.85, 0.35)
+        GameTooltip:AddLine("Supports any key, Shift/Ctrl/Alt combos, or Mouse3/4/5.", 0.85, 0.85, 0.85, true)
+        GameTooltip:AddLine("Press ESC or Right-Click to cancel.", 0.6, 0.6, 0.6)
+        GameTooltip:Show()
+    end)
+    keyBindBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    f:SetScript("OnShow", RefreshWidget)
+    f:SetScript("OnHide", function()
+        StopKeyCapture()
+        RestoreSplashAudio()
+        UpdateFishKeyBinding()
+    end)
+    f:SetScript("OnUpdate", function(self, elapsed)
+        self._tick = (self._tick or 0) + elapsed
+        if self._tick >= 1 then
+            self._tick = 0
+            RefreshWidget()
+        end
+    end)
+
+    widgetFrame = f
+    return f
+end
+
+function ns:ToggleFishingWidget()
+    local f = CreateFishingWidget()
+    if f:IsShown() then
+        f:Hide()
+    else
+        f:Show()
+        f:Raise()
+    end
+end
+
+-- =========================
+-- ANGLER TAB UI (inside Professions -> Angler)
+-- =========================
+local function RefreshAnglerUI()
+    if not anglerPanel or not anglerPanel:IsShown() then return end
+
+    local db = GetDB()
+    for k, b in pairs(subNavBtns) do
+        if k == activeAnglerSub then
+            ns.UI:ApplyBackdrop(b, ns.UI.COLORS.active, ns.UI.COLORS.gold, 8)
+            b.txt:SetTextColor(1, 0.85, 0.35)
+        else
+            ns.UI:ApplyBackdrop(b, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
+            b.txt:SetTextColor(0.82, 0.80, 0.75)
+        end
+    end
+    for k, p in pairs(subPanels) do
+        p:SetShown(k == activeAnglerSub)
+    end
+
+    if activeAnglerSub == "SESSION" and subPanels.SESSION then
+        local p = subPanels.SESSION
+        local elapsed = session.startTime and (GetTime() - session.startTime) or 0
+        local fph = elapsed >= 5 and math.floor((session.catches / elapsed) * 3600) or 0
+        local skill, maxSkill = GetFishingSkill()
+        p.cards.time:SetText(FormatClock(elapsed))
+        p.cards.catches:SetText(tostring(session.catches))
+        p.cards.fph:SetText(tostring(fph))
+        p.cards.skill:SetText(string.format("%d / %d (+%d)", skill, maxSkill, session.skillUps))
+        p.cards.vendor:SetText(ns:FormatMoney(session.vendorValue))
+        p.cards.ah:SetText(ns:FormatMoney(session.ahValue))
+
+    elseif activeAnglerSub == "LIFETIME" and subPanels.LIFETIME then
+        local p = subPanels.LIFETIME
+        local lt = db.lifetime
+        local fph = (lt.time or 0) >= 5 and math.floor(((lt.catches or 0) / lt.time) * 3600) or 0
+        p.cards.time:SetText(FormatClock(lt.time or 0))
+        p.cards.catches:SetText(tostring(lt.catches or 0))
+        p.cards.fph:SetText(tostring(fph))
+        p.cards.vendor:SetText(ns:FormatMoney(lt.vendor or 0))
+        p.cards.ah:SetText(ns:FormatMoney(lt.ah or 0))
+
+    elseif activeAnglerSub == "CODEX" and subPanels.CODEX then
+        local p = subPanels.CODEX
+        local q = string.lower(strtrim(codexSearch or ""))
+        for _, r in ipairs(codexRows) do r:Hide() end
+        local y = 0
+        local shown = 0
+        for _, fish in ipairs(FISH_CODEX) do
+            local catOk = (codexFilter == "ALL") or (codexFilter == fish.cat)
+            local qOk = (q == "") or string.lower(fish.name):find(q, 1, true) or string.lower(fish.zone):find(q, 1, true)
+            if catOk and qOk then
+                shown = shown + 1
+                local row = codexRows[shown]
+                if not row then
+                    row = CreateFrame("Frame", nil, p.scrollChild, BackdropTemplateMixin and "BackdropTemplate")
+                    row:SetSize(510, 30)
+                    codexRows[shown] = row
+                    row.icon = row:CreateTexture(nil, "ARTWORK")
+                    row.icon:SetSize(20, 20)
+                    row.icon:SetPoint("LEFT", 8, 0)
+                    row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+                    row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
+                    row.name:SetWidth(175)
+                    row.name:SetJustifyH("LEFT")
+                    row.zone = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+                    row.zone:SetPoint("LEFT", 215, 0)
+                    row.zone:SetWidth(175)
+                    row.zone:SetJustifyH("LEFT")
+                    row.pct = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+                    row.pct:SetPoint("LEFT", 395, 0)
+                    row.ah = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+                    row.ah:SetPoint("RIGHT", -8, 0)
+                end
+                ns.UI:ApplyBackdrop(row, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
+                local tex = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(fish.id)
+                row.icon:SetTexture(tex or 134400)
+                local have = C_Item and C_Item.GetItemCount and (C_Item.GetItemCount(fish.id, true) or 0) or 0
+                row.name:SetText(fish.name .. (have > 0 and (" |cff44dd66(" .. have .. ")|r") or ""))
+                row.zone:SetText(fish.zone)
+                row.pct:SetText(fish.pct)
+                local ah = GetItemPrice(fish.id)
+                row.ah:SetText(ah > 0 and ns:FormatMoney(ah) or "|cff777777--|r")
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", 0, -y)
+                y = y + 32
+                row:Show()
+            end
+        end
+        p.scrollChild:SetHeight(math.max(y, 1))
+
+    elseif activeAnglerSub == "GEAR" and subPanels.GEAR then
+		local lureLines = {}
+        for _, lure in ipairs(LURES) do
+            local cnt = C_Item and C_Item.GetItemCount and (C_Item.GetItemCount(lure.id) or 0) or 0
+            if cnt > 0 then
+                table.insert(lureLines, string.format("• %s (+%d): |cff44dd66x%d|r", lure.name, lure.bonus, cnt))
+            end
+        end
+        p.luresText:SetText("|cffe6c052Lures in your bags:|r\n" .. (#lureLines > 0 and table.concat(lureLines, "\n") or "|cff888888None in bags right now|r"))
+        local p = subPanels.GEAR
+        local function DescribeSet(set)
+            if not set or not set[16] then return "|cff888888Not saved yet|r" end
+            local mhName = C_Item and C_Item.GetItemInfo and C_Item.GetItemInfo(set[16])
+            local count = 0
+            for _ in pairs(set) do count = count + 1 end
+            return string.format("%s (%d slots saved)", mhName or ("Item #" .. set[16]), count)
+        end
+        p.fishDesc:SetText(DescribeSet(db.fishingGear))
+        p.combatDesc:SetText(DescribeSet(db.combatGear))
+
+    elseif activeAnglerSub == "EXTRAVAGANZA" and subPanels.EXTRAVAGANZA then
+        local p = subPanels.EXTRAVAGANZA
+        local d = date("*t")
+        if d.wday == 1 and d.hour >= 14 and d.hour < 16 then
+            p.status:SetText("|cff44dd66ACTIVE NOW in Stranglethorn Vale!|r (Ends at 16:00)")
+        else
+            local daysUntilSun = (8 - d.wday) % 7
+            if daysUntilSun == 0 and d.hour >= 16 then daysUntilSun = 7 end
+            p.status:SetText(string.format("Next tournament: Sunday 14:00 server time (in %d day%s)", daysUntilSun, daysUntilSun == 1 and "" or "s"))
+        end
+    end
+end
+
+local function CreateStatBox(parent, label, x, y, w, h)
+    local b = CreateFrame("Frame", nil, parent, BackdropTemplateMixin and "BackdropTemplate")
+    b:SetSize(w, h)
+    b:SetPoint("TOPLEFT", x, y)
+    ns.UI:ApplyBackdrop(b, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
+    local l = b:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    l:SetPoint("TOPLEFT", 10, -8)
+    l:SetText(label)
+    local v = b:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    v:SetPoint("TOPLEFT", l, "BOTTOMLEFT", 0, -4)
+    return v
+end
+
+local function BuildAnglerUI(host)
+    for _, r in ipairs({ host:GetRegions() }) do
+        if r.Hide then r:Hide() end
+    end
+
+    local db = GetDB()
+    anglerPanel = host
+
+    local openBarBtn = CreateFrame("Button", nil, host, BackdropTemplateMixin and "BackdropTemplate")
+    openBarBtn:SetSize(130, 24)
+    openBarBtn:SetPoint("TOPRIGHT", -14, -2)
+    ns.UI:ApplyBackdrop(openBarBtn, { 0.14, 0.24, 0.34, 0.95 }, { 0.35, 0.65, 0.95, 0.95 }, 8)
+    local obt = openBarBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    obt:SetPoint("CENTER")
+    obt:SetText("Open Fishing Bar")
+    openBarBtn:SetScript("OnClick", function() ns:ToggleFishingWidget() end)
+
+    local navItems = {
+        { key = "SESSION",      label = "This session" },
+        { key = "LIFETIME",     label = "Lifetime" },
+        { key = "CODEX",        label = "Codex" },
+        { key = "GEAR",         label = "Your gear" },
+        { key = "EXTRAVAGANZA", label = "Extravaganza" },
+        { key = "SOUNDS",       label = "Sounds" },
+    }
+    local prev
+    for _, item in ipairs(navItems) do
+        local b = CreateFrame("Button", nil, host, BackdropTemplateMixin and "BackdropTemplate")
+        b:SetSize(124, 24)
+        if not prev then
+            b:SetPoint("TOPLEFT", 12, -10)
+        else
+            b:SetPoint("TOPLEFT", prev, "BOTTOMLEFT", 0, -4)
+        end
+        b.txt = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        b.txt:SetPoint("LEFT", 10, 0)
+        b.txt:SetText(item.label)
+        b:SetScript("OnClick", function()
+            activeAnglerSub = item.key
+            RefreshAnglerUI()
+        end)
+        subNavBtns[item.key] = b
+        prev = b
+    end
+
+    local content = CreateFrame("Frame", nil, host)
+    content:SetPoint("TOPLEFT", 146, -28)
+    content:SetPoint("BOTTOMRIGHT", -12, 12)
+
+    -- 1. SESSION PANEL
+    local sp = CreateFrame("Frame", nil, content)
+    sp:SetAllPoints()
+    sp.cards = {
+        time    = CreateStatBox(sp, "TIME FISHING",  0,   0, 170, 56),
+        catches = CreateStatBox(sp, "CATCHES",       180, 0, 170, 56),
+        fph     = CreateStatBox(sp, "FISH PER HOUR", 360, 0, 170, 56),
+        skill   = CreateStatBox(sp, "FISHING SKILL", 0,   -66, 170, 56),
+        vendor  = CreateStatBox(sp, "WORTH AT VENDOR",180,-66, 170, 56),
+        ah      = CreateStatBox(sp, "WORTH ON AH",   360, -66, 170, 56),
+    }
+    subPanels.SESSION = sp
+
+    -- 2. LIFETIME PANEL
+    local lp = CreateFrame("Frame", nil, content)
+    lp:SetAllPoints()
+    lp.cards = {
+        time    = CreateStatBox(lp, "TIME FISHING",  0,   0, 170, 56),
+        catches = CreateStatBox(lp, "CATCHES",       180, 0, 170, 56),
+        fph     = CreateStatBox(lp, "FISH PER HOUR", 360, 0, 170, 56),
+        vendor  = CreateStatBox(lp, "WORTH AT VENDOR",0,  -66, 260, 56),
+        ah      = CreateStatBox(lp, "WORTH ON AH",   270, -66, 260, 56),
+    }
+    subPanels.LIFETIME = lp
+
+    -- 3. CODEX PANEL
+    local cp = CreateFrame("Frame", nil, content)
+    cp:SetAllPoints()
+    local cSearch = CreateFrame("EditBox", nil, cp, "InputBoxTemplate")
+    cSearch:SetSize(200, 20)
+    cSearch:SetPoint("TOPLEFT", 4, 0)
+    cSearch:SetAutoFocus(false)
+    cSearch:SetScript("OnTextChanged", function(self)
+        codexSearch = self:GetText() or ""
+        RefreshAnglerUI()
+    end)
+    local cPH = cSearch:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    cPH:SetPoint("LEFT", 4, 0)
+    cPH:SetText("Search fish or zone...")
+    cSearch:HookScript("OnTextChanged", function(self) cPH:SetShown((self:GetText() or "") == "") end)
+
+    local prevCF
+    for _, key in ipairs({ "ALL", "Cooking", "Alchemy", "Rare", "Gear", "Zones" }) do
+        local b = CreateFrame("Button", nil, cp, BackdropTemplateMixin and "BackdropTemplate")
+        b:SetSize(52, 20)
+        if not prevCF then b:SetPoint("LEFT", cSearch, "RIGHT", 10, 0) else b:SetPoint("LEFT", prevCF, "RIGHT", 4, 0) end
+        ns.UI:ApplyBackdrop(b, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
+        local t = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        t:SetPoint("CENTER")
+        t:SetText(key == "ALL" and "All" or key)
+        b:SetScript("OnClick", function() codexFilter = key; RefreshAnglerUI() end)
+        prevCF = b
+    end
+
+    local cScroll = CreateFrame("ScrollFrame", nil, cp, "UIPanelScrollFrameTemplate")
+    cScroll:SetPoint("TOPLEFT", 0, -28)
+    cScroll:SetPoint("BOTTOMRIGHT", -22, 0)
+    cp.scrollChild = CreateFrame("Frame", nil, cScroll)
+    cp.scrollChild:SetSize(510, 1)
+    cScroll:SetScrollChild(cp.scrollChild)
+    subPanels.CODEX = cp
+
+    -- 4. GEAR PANEL
+    local gp = CreateFrame("Frame", nil, content)
+    gp:SetAllPoints()
+	gp.luresText = gp:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    gp.luresText:SetPoint("TOPLEFT", backCB, "BOTTOMLEFT", 0, -14)
+    gp.luresText:SetWidth(520)
+    gp.luresText:SetJustifyH("LEFT")
+
+    local function MakeGearCard(titleTxt, key, x)
+        local card = CreateFrame("Frame", nil, gp, BackdropTemplateMixin and "BackdropTemplate")
+        card:SetSize(260, 115)
+        card:SetPoint("TOPLEFT", x, 0)
+        ns.UI:ApplyBackdrop(card, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
+        local h = card:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+        h:SetPoint("TOPLEFT", 12, -10)
+        h:SetText(titleTxt)
+        local desc = card:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        desc:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8)
+        desc:SetWidth(236)
+        desc:SetJustifyH("LEFT")
+
+        local saveB = CreateFrame("Button", nil, card, BackdropTemplateMixin and "BackdropTemplate")
+        saveB:SetSize(130, 22)
+        saveB:SetPoint("BOTTOMLEFT", 10, 10)
+        ns.UI:ApplyBackdrop(saveB, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
+        local st = saveB:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        st:SetPoint("CENTER")
+        st:SetText("Save what you wear")
+        saveB:SetScript("OnClick", function()
+            SaveCurrentGear(key)
+            RefreshAnglerUI()
+        end)
+
+        local putB = CreateFrame("Button", nil, card, BackdropTemplateMixin and "BackdropTemplate")
+        putB:SetSize(96, 22)
+        putB:SetPoint("BOTTOMRIGHT", -10, 10)
+        ns.UI:ApplyBackdrop(putB, { 0.16, 0.25, 0.14, 0.95 }, { 0.35, 0.65, 0.35, 0.95 }, 6)
+        local pt = putB:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        pt:SetPoint("CENTER")
+        pt:SetText("Put on")
+        putB:SetScript("OnClick", function()
+            if InCombatLockdown and InCombatLockdown() then return end
+            EquipGearSet(key, false)
+            C_Timer.After(0.2, RefreshWidget)
+        end)
+        return desc
+    end
+
+    gp.fishDesc = MakeGearCard("Fishing Gear", "fishingGear", 0)
+    gp.combatDesc = MakeGearCard("Combat Gear", "combatGear", 270)
+
+    local aggroCB = CreateFrame("CheckButton", nil, gp, "UICheckButtonTemplate")
+    aggroCB:SetSize(22, 22)
+    aggroCB:SetPoint("TOPLEFT", 0, -130)
+    aggroCB:SetChecked(db.swapOnAggro ~= false)
+    local aggroLbl = aggroCB:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    aggroLbl:SetPoint("LEFT", aggroCB, "RIGHT", 4, 0)
+    aggroLbl:SetText("Something attacks you: swap to combat weapons at once")
+    aggroCB:SetScript("OnClick", function(self) db.swapOnAggro = self:GetChecked() and true or false end)
+
+    local backCB = CreateFrame("CheckButton", nil, gp, "UICheckButtonTemplate")
+    backCB:SetSize(22, 22)
+    backCB:SetPoint("TOPLEFT", aggroCB, "BOTTOMLEFT", 0, -6)
+    backCB:SetChecked(db.swapBack ~= false)
+    local backLbl = backCB:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    backLbl:SetPoint("LEFT", backCB, "RIGHT", 4, 0)
+    backLbl:SetText("After the fight: put your fishing gear back on")
+    backCB:SetScript("OnClick", function(self) db.swapBack = self:GetChecked() and true or false end)
+    subPanels.GEAR = gp
+
+    -- 5. EXTRAVAGANZA PANEL
+    local ep = CreateFrame("Frame", nil, content)
+    ep:SetAllPoints()
+    local eCard = CreateFrame("Frame", nil, ep, BackdropTemplateMixin and "BackdropTemplate")
+    eCard:SetPoint("TOPLEFT", 0, 0)
+    eCard:SetSize(530, 220)
+    ns.UI:ApplyBackdrop(eCard, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
+    local eh = eCard:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    eh:SetPoint("TOPLEFT", 12, -12)
+    eh:SetText("Stranglethorn Fishing Extravaganza")
+    ep.status = eCard:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    ep.status:SetPoint("TOPLEFT", eh, "BOTTOMLEFT", 0, -8)
+    local eInfo = eCard:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    eInfo:SetPoint("TOPLEFT", ep.status, "BOTTOMLEFT", 0, -12)
+    eInfo:SetWidth(500)
+    eInfo:SetJustifyH("LEFT")
+    eInfo:SetText("Catch 40 Speckled Tastyfish in Stranglethorn Vale on Sundays (14:00-16:00) and turn them in to Riggle Bassbait in Booty Bay.\n\nRewards:\n• Arcanite Fishing Pole (+35 Fishing)\n• Hook of the Master Angler (Aquatic Form trinket)\n• Lucky Fishing Hat / Nat Pagle's Extreme Anglin' Boots / High Test Eternium Line\n• Rare Fish: Keefer's Angelfish, Dezian Queenfish, Brownell's Blue Striped Racer")
+    subPanels.EXTRAVAGANZA = ep
+
+    -- 6. SOUNDS PANEL
+    local sndp = CreateFrame("Frame", nil, content)
+    sndp:SetAllPoints()
+    local function AddSoundCB(label, key, y)
+        local cb = CreateFrame("CheckButton", nil, sndp, "UICheckButtonTemplate")
+        cb:SetSize(22, 22)
+        cb:SetPoint("TOPLEFT", 0, y)
+        cb:SetChecked(db[key] ~= false)
+        local lbl = cb:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        lbl:SetPoint("LEFT", cb, "RIGHT", 4, 0)
+        lbl:SetText(label)
+        cb:SetScript("OnClick", function(self) db[key] = self:GetChecked() and true or false end)
+    end
+    AddSoundCB("Louder splash while fishing (100% SFX, mute Music & Ambience)", "louderSplash", 0)
+    AddSoundCB("Enable sound when game is in the background", "bgSound", -30)
+    AddSoundCB("Play chime when you catch a fish", "catchSound", -60)
+    AddSoundCB("Warn when your lure expires", "lureAlert", -90)
+    subPanels.SOUNDS = sndp
+
+    RefreshAnglerUI()
+end
+
+-- =========================
+-- EVENTS
+-- =========================
+local ev = CreateFrame("Frame")
+ev:SetScript("OnEvent", function(_, event, arg1)
+    if not Angler._enabled then return end
+    local db = GetDB()
+
+    if event == "UNIT_SPELLCAST_CHANNEL_START" or event == "UNIT_SPELLCAST_START" then
+        if arg1 ~= "player" then return end
+        local spellName = UnitChannelInfo("player") or UnitCastingInfo("player")
+        if spellName and string.lower(spellName):find("fishing", 1, true) then
+            if not session.startTime then session.startTime = GetTime() end
+            Angler._lastCastStamp = GetTime()
+            isChannelingFishing = true
+            EnableLouderSplash()
+            UpdateFishKeyBinding()
+            RefreshWidget()
+        end
+
+    elseif event == "UNIT_SPELLCAST_CHANNEL_STOP" then
+        if arg1 ~= "player" then return end
+        if isChannelingFishing then
+            isChannelingFishing = false
+            if Angler._lastCastStamp then
+                db.lifetime.time = (db.lifetime.time or 0) + math.max(0, GetTime() - Angler._lastCastStamp)
+                Angler._lastCastStamp = nil
+            end
+            UpdateFishKeyBinding()
+        end
+
+    elseif event == "CHAT_MSG_LOOT" then
+        if issecretvalue and issecretvalue(arg1) then return end
+        if not IsFishingPoleEquipped() then return end
+        if not arg1 or not arg1:find("You receive", 1, true) then return end
+
+        local link = arg1:match("(|c%x+|Hitem:[^|]+|h%[[^%]]+%]|h|r)") or arg1:match("(|Hitem:[^|]+|h%[[^%]]+%]|h)")
+        if not link then return end
+        local itemID = tonumber(link:match("item:(%d+)"))
+        if not itemID then return end
+        local qty = tonumber(arg1:match("x(%d+)")) or 1
+
+        local ah, vendor = GetItemPrice(itemID, link)
+        session.catches = session.catches + qty
+        session.vendorValue = session.vendorValue + (vendor * qty)
+        session.ahValue = session.ahValue + (ah * qty)
+        session.lastCatch = link .. (qty > 1 and (" x" .. qty) or "")
+
+        db.lifetime.catches = (db.lifetime.catches or 0) + qty
+        db.lifetime.vendor = (db.lifetime.vendor or 0) + (vendor * qty)
+        db.lifetime.ah = (db.lifetime.ah or 0) + (ah * qty)
+
+        if db.catchSound and PlaySound then
+            PlaySound((SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON) or 856, "Master")
+        end
+        RefreshWidget()
+        RefreshAnglerUI()
+
+    elseif event == "CHAT_MSG_SKILL" then
+        if issecretvalue and issecretvalue(arg1) then return end
+        if arg1 and string.lower(arg1):find("fishing", 1, true) then
+            session.skillUps = session.skillUps + 1
+            RefreshWidget()
+            RefreshAnglerUI()
+        end
+
+    elseif event == "PLAYER_EQUIPMENT_CHANGED" then
+        local poleOn = IsFishingPoleEquipped()
+        if poleOn then
+            local f = CreateFishingWidget()
+            f:Show()
+            f:Raise()
+        else
+            isChannelingFishing = false
+            RestoreSplashAudio()
+            UpdateFishKeyBinding()
+        end
+        RefreshWidget()
+
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        StopKeyCapture()
+        isChannelingFishing = false
+        UpdateFishKeyBinding()
+        if db.swapOnAggro and IsFishingPoleEquipped() and db.combatGear and db.combatGear[16] then
+            EquipGearSet("combatGear", true)
+            swapBackAfterCombat = true
+        end
+
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        if swapBackAfterCombat and db.swapBack then
+            swapBackAfterCombat = false
+            EquipGearSet("fishingGear", false)
+        end
+        UpdateFishKeyBinding()
+
+    elseif event == "PLAYER_LOGOUT" then
+        RestoreSplashAudio()
+        if savedSoftInteract and SetCVar then
+            pcall(SetCVar, "SoftTargetInteract", savedSoftInteract)
+            savedSoftInteract = nil
+        end
+    end
+end)
+
+function Angler:OnEnable()
+    GetDB()
+    if ns.RegisterAnglerSubTab then
+        ns:RegisterAnglerSubTab(BuildAnglerUI, RefreshAnglerUI)
+    end
+    ev:RegisterEvent("UNIT_SPELLCAST_CHANNEL_START")
+    ev:RegisterEvent("UNIT_SPELLCAST_START")
+    ev:RegisterEvent("UNIT_SPELLCAST_CHANNEL_STOP")
+    ev:RegisterEvent("CHAT_MSG_LOOT")
+    ev:RegisterEvent("CHAT_MSG_SKILL")
+    ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+    ev:RegisterEvent("PLAYER_REGEN_DISABLED")
+    ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+    ev:RegisterEvent("PLAYER_LOGOUT")
+end
+
+function Angler:OnDisable()
+    ev:UnregisterAllEvents()
+    StopKeyCapture()
+    RestoreSplashAudio()
+    isChannelingFishing = false
+    if keyOwner and not (InCombatLockdown and InCombatLockdown()) then
+        ClearOverrideBindings(keyOwner)
+    end
+    if savedSoftInteract and SetCVar and not (InCombatLockdown and InCombatLockdown()) then
+        pcall(SetCVar, "SoftTargetInteract", savedSoftInteract)
+        savedSoftInteract = nil
+    end
+    if widgetFrame then widgetFrame:Hide() end
+end
