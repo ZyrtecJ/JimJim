@@ -93,6 +93,14 @@ local function GetDB()
     return JimJimCharDB.angler
 end
 
+local function GetFishingSpellName()
+    if C_Spell and C_Spell.GetSpellInfo then
+        local info = C_Spell.GetSpellInfo(7620)
+        if info and info.name then return info.name end
+    end
+    return "Fishing"
+end
+
 local function GetItemPrice(itemID, link)
     local ah, vendor = 0, 0
     if C_Item and C_Item.GetItemInfo then
@@ -270,7 +278,7 @@ local function UpdateFishKeyBinding()
     local db = GetDB()
     local key = db.fishKey or "SPACE"
     local shouldBind = Angler._enabled and db.spaceCast and (not listeningForKey)
-                       and widgetFrame and widgetFrame:IsShown() and IsFishingPoleEquipped()
+                       and widgetFrame and widgetFrame:IsShown()
     local wantMode = shouldBind and (isChannelingFishing and "INTERACT" or "CAST") or "NONE"
 
     if wantMode == lastBindMode and key == lastBindKey then return end
@@ -289,7 +297,7 @@ local function UpdateFishKeyBinding()
             savedSoftInteract = GetCVar("SoftTargetInteract")
             pcall(SetCVar, "SoftTargetInteract", "3")
         end
-        SetOverrideBindingClick(keyOwner, true, key, "JimJimAnglerCastBtn")
+        SetOverrideBindingSpell(keyOwner, true, key, GetFishingSpellName())
     else
         if savedSoftInteract and SetCVar then
             pcall(SetCVar, "SoftTargetInteract", savedSoftInteract)
@@ -405,9 +413,9 @@ local function CreateFishingWidget()
     castBtn = CreateFrame("Button", "JimJimAnglerCastBtn", f, "SecureActionButtonTemplate,BackdropTemplate")
     castBtn:SetSize(64, 26)
     castBtn:SetPoint("TOPLEFT", 10, -34)
-    castBtn:RegisterForClicks("LeftButtonUp")
+    castBtn:RegisterForClicks("AnyDown", "AnyUp")
     castBtn:SetAttribute("type", "spell")
-    castBtn:SetAttribute("spell", "Fishing")
+    castBtn:SetAttribute("spell", GetFishingSpellName())
     ns.UI:ApplyBackdrop(castBtn, { 0.14, 0.24, 0.34, 0.95 }, { 0.35, 0.65, 0.95, 0.95 }, 8)
     local ct = castBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
     ct:SetPoint("CENTER")
@@ -416,7 +424,7 @@ local function CreateFishingWidget()
     lureBtn = CreateFrame("Button", "JimJimAnglerLureBtn", f, "SecureActionButtonTemplate,BackdropTemplate")
     lureBtn:SetSize(74, 26)
     lureBtn:SetPoint("LEFT", castBtn, "RIGHT", 5, 0)
-    lureBtn:RegisterForClicks("LeftButtonUp")
+    lureBtn:RegisterForClicks("AnyDown", "AnyUp")
     ns.UI:ApplyBackdrop(lureBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
     lureBtn.lbl = lureBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     lureBtn.lbl:SetPoint("CENTER")
@@ -469,6 +477,7 @@ local function CreateFishingWidget()
     keyLbl:SetText("1-Key cast & reel:")
     keyCB:SetScript("OnClick", function(self)
         db.spaceCast = self:GetChecked() and true or false
+        lastBindMode = nil
         UpdateFishKeyBinding()
     end)
 
@@ -542,6 +551,7 @@ local function CreateFishingWidget()
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:SetText("Click to bind fishing key", 1, 0.85, 0.35)
         GameTooltip:AddLine("Supports any key, Shift/Ctrl/Alt combos, or Mouse3/4/5.", 0.85, 0.85, 0.85, true)
+        GameTooltip:AddLine("Active while this Fishing Bar is open.", 0.65, 0.85, 1.0)
         GameTooltip:AddLine("Press ESC or Right-Click to cancel.", 0.6, 0.6, 0.6)
         GameTooltip:Show()
     end)
@@ -764,7 +774,6 @@ local function BuildAnglerUI(host)
     content:SetPoint("TOPLEFT", 146, -28)
     content:SetPoint("BOTTOMRIGHT", -12, 12)
 
-    -- 1. SESSION PANEL
     local sp = CreateFrame("Frame", nil, content)
     sp:SetAllPoints()
     sp.cards = {
@@ -777,7 +786,6 @@ local function BuildAnglerUI(host)
     }
     subPanels.SESSION = sp
 
-    -- 2. LIFETIME PANEL
     local lp = CreateFrame("Frame", nil, content)
     lp:SetAllPoints()
     lp.cards = {
@@ -789,7 +797,6 @@ local function BuildAnglerUI(host)
     }
     subPanels.LIFETIME = lp
 
-    -- 3. CODEX PANEL
     local cp = CreateFrame("Frame", nil, content)
     cp:SetAllPoints()
     local cSearch = CreateFrame("EditBox", nil, cp, "InputBoxTemplate")
@@ -826,7 +833,6 @@ local function BuildAnglerUI(host)
     cScroll:SetScrollChild(cp.scrollChild)
     subPanels.CODEX = cp
 
-    -- 4. GEAR PANEL
     local gp = CreateFrame("Frame", nil, content)
     gp:SetAllPoints()
 
@@ -898,7 +904,6 @@ local function BuildAnglerUI(host)
 
     subPanels.GEAR = gp
 
-    -- 5. EXTRAVAGANZA PANEL
     local ep = CreateFrame("Frame", nil, content)
     ep:SetAllPoints()
     local eCard = CreateFrame("Frame", nil, ep, BackdropTemplateMixin and "BackdropTemplate")
@@ -917,7 +922,6 @@ local function BuildAnglerUI(host)
     eInfo:SetText("Catch 40 Speckled Tastyfish in Stranglethorn Vale on Sundays (14:00-16:00) and turn them in to Riggle Bassbait in Booty Bay.\n\nRewards:\n• Arcanite Fishing Pole (+35 Fishing)\n• Hook of the Master Angler (Aquatic Form trinket)\n• Lucky Fishing Hat / Nat Pagle's Extreme Anglin' Boots / High Test Eternium Line\n• Rare Fish: Keefer's Angelfish, Dezian Queenfish, Brownell's Blue Striped Racer")
     subPanels.EXTRAVAGANZA = ep
 
-    -- 6. SOUNDS PANEL
     local sndp = CreateFrame("Frame", nil, content)
     sndp:SetAllPoints()
     local function AddSoundCB(label, key, y)
@@ -943,13 +947,17 @@ end
 -- EVENTS
 -- =========================
 local ev = CreateFrame("Frame")
-ev:SetScript("OnEvent", function(_, event, arg1)
+ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
     if not Angler._enabled then return end
     local db = GetDB()
 
     if event == "UNIT_SPELLCAST_CHANNEL_START" or event == "UNIT_SPELLCAST_START" then
         if arg1 ~= "player" then return end
         local spellName = UnitChannelInfo("player") or UnitCastingInfo("player")
+        if (not spellName) and arg3 and C_Spell and C_Spell.GetSpellInfo then
+            local info = C_Spell.GetSpellInfo(arg3)
+            spellName = info and info.name
+        end
         if spellName and string.lower(spellName):find("fishing", 1, true) then
             if not session.startTime then session.startTime = GetTime() end
             Angler._lastCastStamp = GetTime()
@@ -972,7 +980,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
 
     elseif event == "CHAT_MSG_LOOT" then
         if issecretvalue and issecretvalue(arg1) then return end
-        if not IsFishingPoleEquipped() then return end
+        if not (IsFishingPoleEquipped() or (widgetFrame and widgetFrame:IsShown())) then return end
         if not arg1 or not arg1:find("You receive", 1, true) then return end
 
         local link = arg1:match("(|c%x+|Hitem:[^|]+|h%[[^%]]+%]|h|r)") or arg1:match("(|Hitem:[^|]+|h%[[^%]]+%]|h)")
@@ -1012,9 +1020,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
             f:Show()
             f:Raise()
         else
-            isChannelingFishing = false
             RestoreSplashAudio()
-            UpdateFishKeyBinding()
         end
         RefreshWidget()
 
