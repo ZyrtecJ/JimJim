@@ -2,7 +2,7 @@ local _, ns = ...
 
 local Angler = ns:RegisterModule("Angler", {
     name = "Angler (Fishing Suite)",
-    description = "Floating fishing bar, Louder Splash audio, customizable 1-key cast & reel, gear auto-swap, Fish Codex & stats",
+    description = "Floating fishing bar, Louder Splash audio, customizable 1-key cast & reel, gear swap, nearby fish stats & Codex",
 })
 
 local LURES = {
@@ -14,32 +14,80 @@ local LURES = {
 }
 
 local FISH_CODEX = {
-    { id = 6291,  name = "Raw Brilliant Smallfish",  zone = "Starter Lakes & Coast",             pct = "45%", cat = "Common" },
-    { id = 6303,  name = "Raw Slitherskin Mackerel", zone = "Low-level Saltwater",               pct = "42%", cat = "Common" },
-    { id = 6289,  name = "Raw Longjaw Mud Snapper",  zone = "Barrens, Wetlands, Loch Modan",     pct = "38%", cat = "Common" },
-    { id = 6358,  name = "Oily Blackmouth",          zone = "Darkshore, Wetlands, Ratchet",      pct = "22%", cat = "Alchemy" },
-    { id = 6359,  name = "Firefin Snapper",          zone = "STV, Tanaris, Desolace",            pct = "20%", cat = "Alchemy" },
-    { id = 6522,  name = "Deviate Fish",             zone = "Wailing Caverns / Oasis",           pct = "30%", cat = "Alchemy" },
-    { id = 21071, name = "Raw Sagefish",             zone = "Alterac, Hillsbrad, Silverpine",    pct = "25%", cat = "Cooking" },
-    { id = 21153, name = "Raw Greater Sagefish",     zone = "Azshara, STV, Feralas",             pct = "20%", cat = "Cooking" },
-    { id = 8365,  name = "Raw Mithril Head Trout",   zone = "Tanaris, Feralas, Hinterlands",     pct = "28%", cat = "Cooking" },
-    { id = 13759, name = "Raw Nightfin Snapper",     zone = "Moonglade, Feralas, Felwood (Night)", pct = "24%", cat = "Cooking" },
-    { id = 13760, name = "Raw Sunscale Salmon",      zone = "Winterspring, Azshara, Feralas",    pct = "24%", cat = "Cooking" },
-    { id = 13422, name = "Stonescale Eel",           zone = "Azshara, Tanaris, Feralas",         pct = "18%", cat = "Alchemy" },
-    { id = 13757, name = "Winter Squid",             zone = "Azshara, Tanaris, STV",             pct = "15%", cat = "Cooking" },
-    { id = 13888, name = "Darkclaw Lobster",         zone = "Azshara (Bay of Storms)",           pct = "16%", cat = "Cooking" },
-    { id = 6362,  name = "17 Pound Mud Snapper",     zone = "Hillsbrad, Wetlands",               pct = "0.5%",cat = "Rare" },
-    { id = 13880, name = "22 Pound Lobster",         zone = "Azshara",                           pct = "0.3%",cat = "Rare" },
-    { id = 6361,  name = "Raw Rainbow Fin Albacore", zone = "Wetlands, Darkshore, Ashenvale",    pct = "28%", cat = "Cooking" },
-    { id = 19970, name = "Arcanite Fishing Pole",    zone = "STV Extravaganza (+35 Fishing)",    pct = "Quest", cat = "Gear" },
-    { id = 19022, name = "Nat Pagle's Extreme Angler", zone = "Quest: Hinterlands Snapjaws (+25)",pct = "Quest", cat = "Gear" },
-    { id = 6367,  name = "Big Iron Fishing Pole",    zone = "Desolace (Shellfish Traps +20)",    pct = "~3%",   cat = "Gear" },
-    { id = 19972, name = "Lucky Fishing Hat",        zone = "STV Extravaganza (+5 Fishing)",     pct = "Quest", cat = "Gear" },
-    { id = 19969, name = "Nat Pagle's Extreme Boots",zone = "STV Extravaganza (+5 Fishing)",     pct = "Quest", cat = "Gear" },
-    { id = 19971, name = "High Test Eternium Line",  zone = "STV Extravaganza (+5 Pole Enchant)",pct = "Quest", cat = "Gear" },
+    { id = 6291,  name = "Raw Brilliant Smallfish",   zone = "Starter Lakes & Coast",              pct = "45%",  cat = "Common" },
+    { id = 6303,  name = "Raw Slitherskin Mackerel",  zone = "Low-level Saltwater",                pct = "42%",  cat = "Common" },
+    { id = 6289,  name = "Raw Longjaw Mud Snapper",   zone = "Barrens, Wetlands, Loch Modan",      pct = "38%",  cat = "Common" },
+    { id = 6317,  name = "Raw Loch Frenzy",           zone = "Loch Modan (The Loch)",              pct = "35%",  cat = "Cooking" },
+    { id = 6358,  name = "Oily Blackmouth",           zone = "Darkshore, Wetlands, Ratchet",       pct = "22%",  cat = "Alchemy" },
+    { id = 6359,  name = "Firefin Snapper",           zone = "STV, Tanaris, Desolace",             pct = "20%",  cat = "Alchemy" },
+    { id = 6522,  name = "Deviate Fish",              zone = "The Barrens (Wailing Caverns/Oasis)",pct = "30%",  cat = "Alchemy" },
+    { id = 21071, name = "Raw Sagefish",              zone = "Alterac, Hillsbrad, Silverpine",     pct = "25%",  cat = "Cooking" },
+    { id = 21153, name = "Raw Greater Sagefish",      zone = "Azshara, STV, Feralas",              pct = "20%",  cat = "Cooking" },
+    { id = 8365,  name = "Raw Mithril Head Trout",    zone = "Tanaris, Feralas, Hinterlands",      pct = "28%",  cat = "Cooking" },
+    { id = 4603,  name = "Raw Spotted Yellowtail",    zone = "STV, Tanaris, Azshara, Swamp",       pct = "30%",  cat = "Cooking" },
+    { id = 13758, name = "Raw Redgill",               zone = "Feralas, Hinterlands, EPL",          pct = "28%",  cat = "Cooking" },
+    { id = 13759, name = "Raw Nightfin Snapper",      zone = "Moonglade, Feralas, Felwood (Night)",pct = "24%",  cat = "Cooking" },
+    { id = 13760, name = "Raw Sunscale Salmon",       zone = "Winterspring, Azshara, Feralas",     pct = "24%",  cat = "Cooking" },
+    { id = 13757, name = "Raw Whitescale Salmon",     zone = "Winterspring, Azshara, EPL",         pct = "20%",  cat = "Cooking" },
+    { id = 13422, name = "Stonescale Eel",            zone = "Azshara, Tanaris, Feralas",          pct = "18%",  cat = "Alchemy" },
+    { id = 13755, name = "Winter Squid",              zone = "Azshara, Tanaris, STV",              pct = "15%",  cat = "Cooking" },
+    { id = 13756, name = "Raw Summer Bass",           zone = "Azshara, Tanaris, STV (Day)",        pct = "15%",  cat = "Cooking" },
+    { id = 13754, name = "Raw Glossy Mightfish",      zone = "Azshara, Tanaris, Hinterlands",      pct = "18%",  cat = "Cooking" },
+    { id = 13888, name = "Darkclaw Lobster",          zone = "Azshara (Bay of Storms)",            pct = "16%",  cat = "Cooking" },
+    { id = 6362,  name = "17 Pound Mud Snapper",      zone = "Hillsbrad, Wetlands",                pct = "0.5%", cat = "Rare" },
+    { id = 13880, name = "22 Pound Lobster",          zone = "Azshara",                            pct = "0.3%", cat = "Rare" },
+    { id = 6361,  name = "Raw Rainbow Fin Albacore",  zone = "Wetlands, Darkshore, Ashenvale",     pct = "28%",  cat = "Cooking" },
+    { id = 19970, name = "Arcanite Fishing Pole",     zone = "STV Extravaganza (+35 Fishing)",     pct = "Quest",cat = "Gear" },
+    { id = 19022, name = "Nat Pagle's Extreme Angler",zone = "Quest: Hinterlands Snapjaws (+25)", pct = "Quest",cat = "Gear" },
+    { id = 6367,  name = "Big Iron Fishing Pole",     zone = "Desolace (Shellfish Traps +20)",     pct = "~3%",  cat = "Gear" },
+    { id = 19972, name = "Lucky Fishing Hat",         zone = "STV Extravaganza (+5 Fishing)",      pct = "Quest",cat = "Gear" },
+    { id = 19969, name = "Nat Pagle's Extreme Boots", zone = "STV Extravaganza (+5 Fishing)",      pct = "Quest",cat = "Gear" },
+    { id = 19971, name = "High Test Eternium Line",   zone = "STV Extravaganza (+5 Pole Enchant)", pct = "Quest",cat = "Gear" },
     { id = 6289,  name = "Where to Fish: Skill 1-150",   zone = "Elwynn / Durotar -> Barrens / Wetlands",   pct = "Zone", cat = "Zones" },
     { id = 8365,  name = "Where to Fish: Skill 150-225", zone = "Stranglethorn Vale / Tanaris / Desolace",  pct = "Zone", cat = "Zones" },
     { id = 13759, name = "Where to Fish: Skill 225-300", zone = "Azshara / Feralas / Winterspring",         pct = "Zone", cat = "Zones" },
+}
+
+-- Curated zone-to-fish expectations (paired with live empirical catch stats)
+local ZONE_FISH_DB = {
+    ["Elwynn Forest"]       = { { id = 6291, name = "Raw Brilliant Smallfish", pct = "55%" }, { id = 6289, name = "Raw Longjaw Mud Snapper", pct = "35%" } },
+    ["Stormwind City"]      = { { id = 6291, name = "Raw Brilliant Smallfish", pct = "50%" }, { id = 6289, name = "Raw Longjaw Mud Snapper", pct = "40%" } },
+    ["Dun Morogh"]          = { { id = 6291, name = "Raw Brilliant Smallfish", pct = "55%" }, { id = 6289, name = "Raw Longjaw Mud Snapper", pct = "35%" } },
+    ["Ironforge"]           = { { id = 6291, name = "Raw Brilliant Smallfish", pct = "55%" }, { id = 6289, name = "Raw Longjaw Mud Snapper", pct = "35%" } },
+    ["Teldrassil"]          = { { id = 6291, name = "Raw Brilliant Smallfish", pct = "50%" }, { id = 6303, name = "Raw Slitherskin Mackerel", pct = "40%" } },
+    ["Darnassus"]           = { { id = 6291, name = "Raw Brilliant Smallfish", pct = "55%" }, { id = 6289, name = "Raw Longjaw Mud Snapper", pct = "35%" } },
+    ["Durotar"]             = { { id = 6291, name = "Raw Brilliant Smallfish", pct = "45%" }, { id = 6303, name = "Raw Slitherskin Mackerel", pct = "45%" } },
+    ["Orgrimmar"]           = { { id = 6291, name = "Raw Brilliant Smallfish", pct = "55%" }, { id = 6289, name = "Raw Longjaw Mud Snapper", pct = "35%" } },
+    ["Mulgore"]             = { { id = 6291, name = "Raw Brilliant Smallfish", pct = "55%" }, { id = 6289, name = "Raw Longjaw Mud Snapper", pct = "35%" } },
+    ["Tirisfal Glades"]     = { { id = 6291, name = "Raw Brilliant Smallfish", pct = "45%" }, { id = 6303, name = "Raw Slitherskin Mackerel", pct = "40%" } },
+    ["Silverpine Forest"]   = { { id = 6303, name = "Raw Slitherskin Mackerel",pct = "40%" }, { id = 21071,name = "Raw Sagefish", pct = "25%" }, { id = 6358, name = "Oily Blackmouth", pct = "18%" } },
+    ["Westfall"]            = { { id = 6303, name = "Raw Slitherskin Mackerel",pct = "40%" }, { id = 6358, name = "Oily Blackmouth", pct = "20%" }, { id = 6289, name = "Raw Longjaw Mud Snapper", pct = "25%" } },
+    ["Loch Modan"]          = { { id = 6317, name = "Raw Loch Frenzy",         pct = "45%" }, { id = 6289, name = "Raw Longjaw Mud Snapper", pct = "35%" }, { id = 21071, name = "Raw Sagefish", pct = "15%" } },
+    ["Darkshore"]           = { { id = 6303, name = "Raw Slitherskin Mackerel",pct = "35%" }, { id = 6358, name = "Oily Blackmouth", pct = "25%" }, { id = 6361, name = "Raw Rainbow Fin Albacore", pct = "25%" } },
+    ["The Barrens"]         = { { id = 6522, name = "Deviate Fish",            pct = "35%" }, { id = 6289, name = "Raw Longjaw Mud Snapper", pct = "35%" }, { id = 6358, name = "Oily Blackmouth", pct = "22%" } },
+    ["Redridge Mountains"]  = { { id = 6289, name = "Raw Longjaw Mud Snapper", pct = "50%" }, { id = 6317, name = "Raw Loch Frenzy", pct = "25%" }, { id = 21071, name = "Raw Sagefish", pct = "18%" } },
+    ["Duskwood"]            = { { id = 6289, name = "Raw Longjaw Mud Snapper", pct = "55%" }, { id = 6291, name = "Raw Brilliant Smallfish", pct = "25%" } },
+    ["Ashenvale"]           = { { id = 6361, name = "Raw Rainbow Fin Albacore",pct = "35%" }, { id = 6358, name = "Oily Blackmouth", pct = "22%" }, { id = 21071, name = "Raw Sagefish", pct = "20%" } },
+    ["Wetlands"]            = { { id = 6361, name = "Raw Rainbow Fin Albacore",pct = "32%" }, { id = 6358, name = "Oily Blackmouth", pct = "25%" }, { id = 6289, name = "Raw Longjaw Mud Snapper", pct = "25%" } },
+    ["Hillsbrad Foothills"] = { { id = 21071,name = "Raw Sagefish",            pct = "30%" }, { id = 6361, name = "Raw Rainbow Fin Albacore", pct = "28%" }, { id = 6358, name = "Oily Blackmouth", pct = "20%" } },
+    ["Stonetalon Mountains"]= { { id = 6289, name = "Raw Longjaw Mud Snapper", pct = "45%" }, { id = 6317, name = "Raw Loch Frenzy", pct = "20%" } },
+    ["Thousand Needles"]    = { { id = 6289, name = "Raw Longjaw Mud Snapper", pct = "40%" }, { id = 6359, name = "Firefin Snapper", pct = "18%" } },
+    ["Alterac Mountains"]   = { { id = 21071,name = "Raw Sagefish",            pct = "35%" }, { id = 8365, name = "Raw Mithril Head Trout", pct = "30%" } },
+    ["Arathi Highlands"]    = { { id = 6359, name = "Firefin Snapper",         pct = "22%" }, { id = 21071,name = "Raw Sagefish", pct = "22%" }, { id = 8365, name = "Raw Mithril Head Trout", pct = "25%" } },
+    ["Desolace"]            = { { id = 6359, name = "Firefin Snapper",         pct = "24%" }, { id = 4603, name = "Raw Spotted Yellowtail", pct = "35%" }, { id = 6358, name = "Oily Blackmouth", pct = "18%" } },
+    ["Dustwallow Marsh"]    = { { id = 4603, name = "Raw Spotted Yellowtail",  pct = "35%" }, { id = 6359, name = "Firefin Snapper", pct = "20%" }, { id = 6358, name = "Oily Blackmouth", pct = "18%" } },
+    ["Stranglethorn Vale"]  = { { id = 4603, name = "Raw Spotted Yellowtail",  pct = "32%" }, { id = 6359, name = "Firefin Snapper", pct = "22%" }, { id = 21153, name = "Raw Greater Sagefish", pct = "18%" }, { id = 13755, name = "Winter Squid", pct = "12%" } },
+    ["Swamp of Sorrows"]    = { { id = 4603, name = "Raw Spotted Yellowtail",  pct = "35%" }, { id = 13758,name = "Raw Redgill", pct = "25%" }, { id = 6359, name = "Firefin Snapper", pct = "18%" } },
+    ["Tanaris"]             = { { id = 4603, name = "Raw Spotted Yellowtail",  pct = "30%" }, { id = 13422,name = "Stonescale Eel", pct = "20%" }, { id = 13755, name = "Winter Squid", pct = "16%" }, { id = 13754, name = "Raw Glossy Mightfish", pct = "18%" } },
+    ["Feralas"]             = { { id = 13759,name = "Raw Nightfin Snapper",    pct = "25%" }, { id = 13760,name = "Raw Sunscale Salmon", pct = "25%" }, { id = 13758, name = "Raw Redgill", pct = "22%" }, { id = 13422, name = "Stonescale Eel", pct = "16%" } },
+    ["The Hinterlands"]     = { { id = 13758,name = "Raw Redgill",             pct = "30%" }, { id = 8365, name = "Raw Mithril Head Trout", pct = "28%" }, { id = 13754, name = "Raw Glossy Mightfish", pct = "16%" } },
+    ["Azshara"]             = { { id = 13422,name = "Stonescale Eel",          pct = "22%" }, { id = 13755,name = "Winter Squid", pct = "18%" }, { id = 13888, name = "Darkclaw Lobster", pct = "18%" }, { id = 13760, name = "Raw Sunscale Salmon", pct = "20%" } },
+    ["Felwood"]             = { { id = 13759,name = "Raw Nightfin Snapper",    pct = "30%" }, { id = 13760,name = "Raw Sunscale Salmon", pct = "30%" }, { id = 13758, name = "Raw Redgill", pct = "25%" } },
+    ["Moonglade"]           = { { id = 13759,name = "Raw Nightfin Snapper",    pct = "32%" }, { id = 13760,name = "Raw Sunscale Salmon", pct = "30%" }, { id = 13758, name = "Raw Redgill", pct = "22%" } },
+    ["Un'Goro Crater"]      = { { id = 13760,name = "Raw Sunscale Salmon",     pct = "35%" }, { id = 13759,name = "Raw Nightfin Snapper", pct = "28%" }, { id = 13758, name = "Raw Redgill", pct = "22%" } },
+    ["Winterspring"]        = { { id = 13760,name = "Raw Sunscale Salmon",     pct = "35%" }, { id = 13757,name = "Raw Whitescale Salmon", pct = "28%" }, { id = 13759, name = "Raw Nightfin Snapper", pct = "22%" } },
+    ["Western Plaguelands"] = { { id = 13758,name = "Raw Redgill",             pct = "32%" }, { id = 13760,name = "Raw Sunscale Salmon", pct = "25%" }, { id = 21153, name = "Raw Greater Sagefish", pct = "18%" } },
+    ["Eastern Plaguelands"] = { { id = 13757,name = "Raw Whitescale Salmon",   pct = "30%" }, { id = 13760,name = "Raw Sunscale Salmon", pct = "28%" }, { id = 13758, name = "Raw Redgill", pct = "22%" } },
 }
 
 local GEAR_SLOTS = { 16, 17, 1, 10, 8, 5 }
@@ -68,7 +116,7 @@ local listeningForKey = false
 
 local anglerPanel, widgetFrame, castBtn, lureBtn, keyOwner, keyBindBtn
 local subPanels, subNavBtns = {}, {}
-local codexRows = {}
+local codexRows, nearbyRows = {}, {}
 
 -- =========================
 -- HELPERS
@@ -91,6 +139,18 @@ local function GetDB()
         JimJimCharDB.angler.fishKey = "SPACE"
     end
     return JimJimCharDB.angler
+end
+
+local function GetZoneStatsDB()
+    JimJimDB.anglerZoneStats = JimJimDB.anglerZoneStats or {}
+    return JimJimDB.anglerZoneStats
+end
+
+local function GetCurrentZoneNames()
+    local zone = (GetRealZoneText and GetRealZoneText()) or (GetZoneText and GetZoneText()) or "Unknown Zone"
+    local sub = (GetSubZoneText and GetSubZoneText()) or ""
+    if zone == "" then zone = "Unknown Zone" end
+    return zone, sub
 end
 
 local function GetFishingSpellName()
@@ -168,6 +228,24 @@ local function FormatKeyName(key)
         if pretty and pretty ~= "" then return pretty end
     end
     return key
+end
+
+local function GetTopZoneFishSummary(zoneName)
+    local list = ZONE_FISH_DB[zoneName]
+    if list and list[1] then
+        return string.format("%s (%s)", list[1].name:gsub("^Raw ", ""), list[1].pct)
+    end
+    local zStats = GetZoneStatsDB()[zoneName]
+    if zStats and zStats.catches and zStats.catches > 0 then
+        local bestName, bestCnt = nil, 0
+        for _, f in pairs(zStats.fish or {}) do
+            if (f.count or 0) > bestCnt then bestName, bestCnt = f.name, f.count end
+        end
+        if bestName then
+            return string.format("%s (%d%%)", bestName:gsub("^Raw ", ""), math.floor((bestCnt / zStats.catches) * 100 + 0.5))
+        end
+    end
+    return "Cast to log local fish"
 end
 
 -- =========================
@@ -360,6 +438,9 @@ local function RefreshWidget()
     ))
     widgetFrame.lastCatch:SetText("Last: " .. session.lastCatch)
 
+    local zoneName = GetCurrentZoneNames()
+    widgetFrame.zoneLine:SetText("|cffe6c052" .. zoneName .. ":|r " .. GetTopZoneFishSummary(zoneName))
+
     if keyBindBtn and not listeningForKey then
         keyBindBtn.txt:SetText(FormatKeyName(db.fishKey))
     end
@@ -372,9 +453,9 @@ local function CreateFishingWidget()
 
     local db = GetDB()
     local f = CreateFrame("Frame", "JimJimFishingWidget", UIParent, BackdropTemplateMixin and "BackdropTemplate")
-    f:SetSize(300, 156)
+    f:SetSize(300, 174)
     f:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -30, -140)
-    f:SetFrameStrata("DIALOG")
+    f:SetFrameStrata("MEDIUM")
     f:SetToplevel(true)
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -464,9 +545,16 @@ local function CreateFishingWidget()
     f.statsText:SetJustifyH("LEFT")
 
     f.lastCatch = f:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    f.lastCatch:SetPoint("TOPLEFT", 12, -100)
+    f.lastCatch:SetPoint("TOPLEFT", 12, -98)
     f.lastCatch:SetWidth(276)
     f.lastCatch:SetJustifyH("LEFT")
+    f.lastCatch:SetWordWrap(false)
+
+    f.zoneLine = f:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    f.zoneLine:SetPoint("TOPLEFT", 12, -114)
+    f.zoneLine:SetWidth(276)
+    f.zoneLine:SetJustifyH("LEFT")
+    f.zoneLine:SetWordWrap(false)
 
     local keyCB = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
     keyCB:SetSize(20, 20)
@@ -627,6 +715,87 @@ local function RefreshAnglerUI()
         p.cards.vendor:SetText(ns:FormatMoney(lt.vendor or 0))
         p.cards.ah:SetText(ns:FormatMoney(lt.ah or 0))
 
+    elseif activeAnglerSub == "NEARBY" and subPanels.NEARBY then
+        local p = subPanels.NEARBY
+        local zoneName, subName = GetCurrentZoneNames()
+        local zStats = GetZoneStatsDB()[zoneName]
+        local casts = (zStats and zStats.casts) or 0
+        local catches = (zStats and zStats.catches) or 0
+        local totalVal = (zStats and zStats.totalValue) or 0
+        local avgCatchVal = catches > 0 and math.floor(totalVal / catches) or 0
+
+        p.zoneTitle:SetText(zoneName .. (subName ~= "" and ("  |cffaaaaaa- " .. subName .. "|r") or ""))
+        p.zoneStats:SetText(string.format(
+            "Logged Casts: |cffffffff%d|r   •   Catches: |cffffffff%d|r   •   Avg/Catch: %s",
+            casts, catches, avgCatchVal > 0 and ns:FormatMoney(avgCatchVal) or "|cff888888--|r"
+        ))
+
+        -- Merge expected zone fish with empirical logged fish
+        local merged, seenIDs = {}, {}
+        for _, f in ipairs(ZONE_FISH_DB[zoneName] or {}) do
+            seenIDs[f.id] = {
+                id = f.id,
+                name = f.name,
+                expectedPct = f.pct,
+                caught = 0,
+            }
+            table.insert(merged, seenIDs[f.id])
+        end
+        if zStats and zStats.fish then
+            for itemID, rec in pairs(zStats.fish) do
+                if seenIDs[itemID] then
+                    seenIDs[itemID].caught = rec.count or 0
+                else
+                    local entry = {
+                        id = itemID,
+                        name = rec.name or ("Item #" .. itemID),
+                        expectedPct = "Observed",
+                        caught = rec.count or 0,
+                    }
+                    seenIDs[itemID] = entry
+                    table.insert(merged, entry)
+                end
+            end
+        end
+
+        table.sort(merged, function(a, b)
+            if a.caught ~= b.caught then return a.caught > b.caught end
+            return a.name < b.name
+        end)
+
+        for _, r in ipairs(nearbyRows) do r:Hide() end
+        local y = 0
+        for i, item in ipairs(merged) do
+            local row = nearbyRows[i]
+            if not row then
+                row = CreateFrame("Frame", nil, p.scrollChild, BackdropTemplateMixin and "BackdropTemplate")
+                row:SetSize(510, 30)
+                nearbyRows[i] = row
+                row.icon = row:CreateTexture(nil, "ARTWORK"); row.icon:SetSize(20, 20); row.icon:SetPoint("LEFT", 8, 0)
+                row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0); row.name:SetWidth(205); row.name:SetJustifyH("LEFT"); row.name:SetWordWrap(false)
+                row.exp = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); row.exp:SetPoint("LEFT", 242, 0); row.exp:SetWidth(75); row.exp:SetJustifyH("RIGHT")
+                row.yours = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); row.yours:SetPoint("LEFT", 324, 0); row.yours:SetWidth(100); row.yours:SetJustifyH("RIGHT")
+                row.ah = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); row.ah:SetPoint("RIGHT", -8, 0); row.ah:SetWidth(75); row.ah:SetJustifyH("RIGHT")
+            end
+            ns.UI:ApplyBackdrop(row, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
+            local tex = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(item.id)
+            row.icon:SetTexture(tex or 134400)
+            row.name:SetText(item.name)
+            row.exp:SetText(item.expectedPct)
+            if catches > 0 and item.caught > 0 then
+                local pct = math.floor((item.caught / catches) * 100 + 0.5)
+                row.yours:SetText(string.format("|cff44dd66%d%%|r (%d)", pct, item.caught))
+            else
+                row.yours:SetText("|cff7777770% (0)|r")
+            end
+            local ah = GetItemPrice(item.id)
+            row.ah:SetText(ah > 0 and ns:FormatMoney(ah) or "|cff777777--|r")
+            row:ClearAllPoints(); row:SetPoint("TOPLEFT", 0, -y)
+            y = y + 32; row:Show()
+        end
+        p.scrollChild:SetHeight(math.max(y, 1))
+        p.emptyLbl:SetShown(#merged == 0)
+
     elseif activeAnglerSub == "CODEX" and subPanels.CODEX then
         local p = subPanels.CODEX
         local q = string.lower(strtrim(codexSearch or ""))
@@ -643,21 +812,11 @@ local function RefreshAnglerUI()
                     row = CreateFrame("Frame", nil, p.scrollChild, BackdropTemplateMixin and "BackdropTemplate")
                     row:SetSize(510, 30)
                     codexRows[shown] = row
-                    row.icon = row:CreateTexture(nil, "ARTWORK")
-                    row.icon:SetSize(20, 20)
-                    row.icon:SetPoint("LEFT", 8, 0)
-                    row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-                    row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
-                    row.name:SetWidth(175)
-                    row.name:SetJustifyH("LEFT")
-                    row.zone = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-                    row.zone:SetPoint("LEFT", 215, 0)
-                    row.zone:SetWidth(175)
-                    row.zone:SetJustifyH("LEFT")
-                    row.pct = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-                    row.pct:SetPoint("LEFT", 395, 0)
-                    row.ah = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-                    row.ah:SetPoint("RIGHT", -8, 0)
+                    row.icon = row:CreateTexture(nil, "ARTWORK"); row.icon:SetSize(20, 20); row.icon:SetPoint("LEFT", 8, 0)
+                    row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0); row.name:SetWidth(175); row.name:SetJustifyH("LEFT")
+                    row.zone = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); row.zone:SetPoint("LEFT", 215, 0); row.zone:SetWidth(175); row.zone:SetJustifyH("LEFT")
+                    row.pct = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); row.pct:SetPoint("LEFT", 395, 0)
+                    row.ah = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); row.ah:SetPoint("RIGHT", -8, 0)
                 end
                 ns.UI:ApplyBackdrop(row, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
                 local tex = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(fish.id)
@@ -668,10 +827,8 @@ local function RefreshAnglerUI()
                 row.pct:SetText(fish.pct)
                 local ah = GetItemPrice(fish.id)
                 row.ah:SetText(ah > 0 and ns:FormatMoney(ah) or "|cff777777--|r")
-                row:ClearAllPoints()
-                row:SetPoint("TOPLEFT", 0, -y)
-                y = y + 32
-                row:Show()
+                row:ClearAllPoints(); row:SetPoint("TOPLEFT", 0, -y)
+                y = y + 32; row:Show()
             end
         end
         p.scrollChild:SetHeight(math.max(y, 1))
@@ -745,6 +902,7 @@ local function BuildAnglerUI(host)
     local navItems = {
         { key = "SESSION",      label = "This session" },
         { key = "LIFETIME",     label = "Lifetime" },
+        { key = "NEARBY",       label = "Nearby fish" },
         { key = "CODEX",        label = "Codex" },
         { key = "GEAR",         label = "Your gear" },
         { key = "EXTRAVAGANZA", label = "Extravaganza" },
@@ -797,19 +955,47 @@ local function BuildAnglerUI(host)
     }
     subPanels.LIFETIME = lp
 
+    -- NEARBY FISH PANEL
+    local np = CreateFrame("Frame", nil, content)
+    np:SetAllPoints()
+    local nCard = CreateFrame("Frame", nil, np, BackdropTemplateMixin and "BackdropTemplate")
+    nCard:SetPoint("TOPLEFT", 0, 0); nCard:SetSize(530, 54)
+    ns.UI:ApplyBackdrop(nCard, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
+    np.zoneTitle = nCard:CreateFontString(nil, "ARTWORK", "GameFontNormal"); np.zoneTitle:SetPoint("TOPLEFT", 12, -10)
+    np.zoneStats = nCard:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); np.zoneStats:SetPoint("TOPLEFT", np.zoneTitle, "BOTTOMLEFT", 0, -6)
+
+    local resetZBtn = CreateFrame("Button", nil, nCard, BackdropTemplateMixin and "BackdropTemplate")
+    resetZBtn:SetSize(92, 22); resetZBtn:SetPoint("TOPRIGHT", -10, -16)
+    ns.UI:ApplyBackdrop(resetZBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
+    local rzt = resetZBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); rzt:SetPoint("CENTER"); rzt:SetText("Reset Zone")
+    resetZBtn:SetScript("OnClick", function()
+        local z = GetCurrentZoneNames()
+        GetZoneStatsDB()[z] = nil
+        RefreshAnglerUI()
+        RefreshWidget()
+    end)
+
+    local nHdr = CreateFrame("Frame", nil, np); nHdr:SetPoint("TOPLEFT", 0, -60); nHdr:SetSize(510, 18)
+    local function NH(txt, x, w, align)
+        local t = nHdr:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); t:SetPoint("LEFT", x, 0); t:SetWidth(w); t:SetJustifyH(align or "LEFT"); t:SetText(txt)
+    end
+    NH("FISH / POOL", 8, 200, "LEFT"); NH("EXPECTED %", 242, 75, "RIGHT"); NH("YOUR % (CAUGHT)", 324, 100, "RIGHT"); NH("AH VALUE", 435, 75, "RIGHT")
+
+    local nScroll = CreateFrame("ScrollFrame", nil, np, "UIPanelScrollFrameTemplate")
+    nScroll:SetPoint("TOPLEFT", 0, -80); nScroll:SetPoint("BOTTOMRIGHT", -22, 0)
+    np.scrollChild = CreateFrame("Frame", nil, nScroll); np.scrollChild:SetSize(510, 1); nScroll:SetScrollChild(np.scrollChild)
+    np.emptyLbl = np:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    np.emptyLbl:SetPoint("CENTER", nScroll, "CENTER", 0, 10)
+    np.emptyLbl:SetText("No known fish data for this subzone yet.\nCast your line to automatically log what bites here!")
+    np.emptyLbl:SetTextColor(0.7, 0.7, 0.7)
+    subPanels.NEARBY = np
+
     local cp = CreateFrame("Frame", nil, content)
     cp:SetAllPoints()
     local cSearch = CreateFrame("EditBox", nil, cp, "InputBoxTemplate")
-    cSearch:SetSize(180, 20)
-    cSearch:SetPoint("TOPLEFT", 4, 0)
-    cSearch:SetAutoFocus(false)
-    cSearch:SetScript("OnTextChanged", function(self)
-        codexSearch = self:GetText() or ""
-        RefreshAnglerUI()
-    end)
-    local cPH = cSearch:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    cPH:SetPoint("LEFT", 4, 0)
-    cPH:SetText("Search fish or zone...")
+    cSearch:SetSize(180, 20); cSearch:SetPoint("TOPLEFT", 4, 0); cSearch:SetAutoFocus(false)
+    cSearch:SetScript("OnTextChanged", function(self) codexSearch = self:GetText() or ""; RefreshAnglerUI() end)
+    local cPH = cSearch:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); cPH:SetPoint("LEFT", 4, 0); cPH:SetText("Search fish or zone...")
     cSearch:HookScript("OnTextChanged", function(self) cPH:SetShown((self:GetText() or "") == "") end)
 
     local prevCF
@@ -818,19 +1004,14 @@ local function BuildAnglerUI(host)
         b:SetSize(52, 20)
         if not prevCF then b:SetPoint("LEFT", cSearch, "RIGHT", 8, 0) else b:SetPoint("LEFT", prevCF, "RIGHT", 4, 0) end
         ns.UI:ApplyBackdrop(b, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
-        local t = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-        t:SetPoint("CENTER")
-        t:SetText(key == "ALL" and "All" or key)
+        local t = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); t:SetPoint("CENTER"); t:SetText(key == "ALL" and "All" or key)
         b:SetScript("OnClick", function() codexFilter = key; RefreshAnglerUI() end)
         prevCF = b
     end
 
     local cScroll = CreateFrame("ScrollFrame", nil, cp, "UIPanelScrollFrameTemplate")
-    cScroll:SetPoint("TOPLEFT", 0, -28)
-    cScroll:SetPoint("BOTTOMRIGHT", -22, 0)
-    cp.scrollChild = CreateFrame("Frame", nil, cScroll)
-    cp.scrollChild:SetSize(510, 1)
-    cScroll:SetScrollChild(cp.scrollChild)
+    cScroll:SetPoint("TOPLEFT", 0, -28); cScroll:SetPoint("BOTTOMRIGHT", -22, 0)
+    cp.scrollChild = CreateFrame("Frame", nil, cScroll); cp.scrollChild:SetSize(510, 1); cScroll:SetScrollChild(cp.scrollChild)
     subPanels.CODEX = cp
 
     local gp = CreateFrame("Frame", nil, content)
@@ -838,36 +1019,21 @@ local function BuildAnglerUI(host)
 
     local function MakeGearCard(titleTxt, key, x)
         local card = CreateFrame("Frame", nil, gp, BackdropTemplateMixin and "BackdropTemplate")
-        card:SetSize(260, 115)
-        card:SetPoint("TOPLEFT", x, 0)
+        card:SetSize(260, 115); card:SetPoint("TOPLEFT", x, 0)
         ns.UI:ApplyBackdrop(card, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
-        local h = card:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-        h:SetPoint("TOPLEFT", 12, -10)
-        h:SetText(titleTxt)
-        local desc = card:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-        desc:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8)
-        desc:SetWidth(236)
-        desc:SetJustifyH("LEFT")
+        local h = card:CreateFontString(nil, "ARTWORK", "GameFontNormal"); h:SetPoint("TOPLEFT", 12, -10); h:SetText(titleTxt)
+        local desc = card:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); desc:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8); desc:SetWidth(236); desc:SetJustifyH("LEFT")
 
         local saveB = CreateFrame("Button", nil, card, BackdropTemplateMixin and "BackdropTemplate")
-        saveB:SetSize(130, 22)
-        saveB:SetPoint("BOTTOMLEFT", 10, 10)
+        saveB:SetSize(130, 22); saveB:SetPoint("BOTTOMLEFT", 10, 10)
         ns.UI:ApplyBackdrop(saveB, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
-        local st = saveB:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-        st:SetPoint("CENTER")
-        st:SetText("Save what you wear")
-        saveB:SetScript("OnClick", function()
-            SaveCurrentGear(key)
-            RefreshAnglerUI()
-        end)
+        local st = saveB:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); st:SetPoint("CENTER"); st:SetText("Save what you wear")
+        saveB:SetScript("OnClick", function() SaveCurrentGear(key); RefreshAnglerUI() end)
 
         local putB = CreateFrame("Button", nil, card, BackdropTemplateMixin and "BackdropTemplate")
-        putB:SetSize(96, 22)
-        putB:SetPoint("BOTTOMRIGHT", -10, 10)
+        putB:SetSize(96, 22); putB:SetPoint("BOTTOMRIGHT", -10, 10)
         ns.UI:ApplyBackdrop(putB, { 0.16, 0.25, 0.14, 0.95 }, { 0.35, 0.65, 0.35, 0.95 }, 6)
-        local pt = putB:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-        pt:SetPoint("CENTER")
-        pt:SetText("Put on")
+        local pt = putB:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); pt:SetPoint("CENTER"); pt:SetText("Put on")
         putB:SetScript("OnClick", function()
             if InCombatLockdown and InCombatLockdown() then return end
             EquipGearSet(key, false)
@@ -880,45 +1046,27 @@ local function BuildAnglerUI(host)
     gp.combatDesc = MakeGearCard("Combat Gear", "combatGear", 270)
 
     local aggroCB = CreateFrame("CheckButton", nil, gp, "UICheckButtonTemplate")
-    aggroCB:SetSize(22, 22)
-    aggroCB:SetPoint("TOPLEFT", 0, -130)
-    aggroCB:SetChecked(db.swapOnAggro ~= false)
-    local aggroLbl = aggroCB:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    aggroLbl:SetPoint("LEFT", aggroCB, "RIGHT", 4, 0)
-    aggroLbl:SetText("Something attacks you: swap to combat weapons at once")
+    aggroCB:SetSize(22, 22); aggroCB:SetPoint("TOPLEFT", 0, -130); aggroCB:SetChecked(db.swapOnAggro ~= false)
+    local aggroLbl = aggroCB:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); aggroLbl:SetPoint("LEFT", aggroCB, "RIGHT", 4, 0); aggroLbl:SetText("Something attacks you: swap to combat weapons at once")
     aggroCB:SetScript("OnClick", function(self) db.swapOnAggro = self:GetChecked() and true or false end)
 
     local backCB = CreateFrame("CheckButton", nil, gp, "UICheckButtonTemplate")
-    backCB:SetSize(22, 22)
-    backCB:SetPoint("TOPLEFT", aggroCB, "BOTTOMLEFT", 0, -6)
-    backCB:SetChecked(db.swapBack ~= false)
-    local backLbl = backCB:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    backLbl:SetPoint("LEFT", backCB, "RIGHT", 4, 0)
-    backLbl:SetText("After the fight: put your fishing gear back on")
+    backCB:SetSize(22, 22); backCB:SetPoint("TOPLEFT", aggroCB, "BOTTOMLEFT", 0, -6); backCB:SetChecked(db.swapBack ~= false)
+    local backLbl = backCB:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); backLbl:SetPoint("LEFT", backCB, "RIGHT", 4, 0); backLbl:SetText("After the fight: put your fishing gear back on")
     backCB:SetScript("OnClick", function(self) db.swapBack = self:GetChecked() and true or false end)
 
     gp.luresText = gp:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    gp.luresText:SetPoint("TOPLEFT", backCB, "BOTTOMLEFT", 0, -14)
-    gp.luresText:SetWidth(520)
-    gp.luresText:SetJustifyH("LEFT")
-
+    gp.luresText:SetPoint("TOPLEFT", backCB, "BOTTOMLEFT", 0, -14); gp.luresText:SetWidth(520); gp.luresText:SetJustifyH("LEFT")
     subPanels.GEAR = gp
 
     local ep = CreateFrame("Frame", nil, content)
     ep:SetAllPoints()
     local eCard = CreateFrame("Frame", nil, ep, BackdropTemplateMixin and "BackdropTemplate")
-    eCard:SetPoint("TOPLEFT", 0, 0)
-    eCard:SetSize(530, 220)
+    eCard:SetPoint("TOPLEFT", 0, 0); eCard:SetSize(530, 220)
     ns.UI:ApplyBackdrop(eCard, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
-    local eh = eCard:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    eh:SetPoint("TOPLEFT", 12, -12)
-    eh:SetText("Stranglethorn Fishing Extravaganza")
-    ep.status = eCard:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    ep.status:SetPoint("TOPLEFT", eh, "BOTTOMLEFT", 0, -8)
-    local eInfo = eCard:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    eInfo:SetPoint("TOPLEFT", ep.status, "BOTTOMLEFT", 0, -12)
-    eInfo:SetWidth(500)
-    eInfo:SetJustifyH("LEFT")
+    local eh = eCard:CreateFontString(nil, "ARTWORK", "GameFontNormal"); eh:SetPoint("TOPLEFT", 12, -12); eh:SetText("Stranglethorn Fishing Extravaganza")
+    ep.status = eCard:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); ep.status:SetPoint("TOPLEFT", eh, "BOTTOMLEFT", 0, -8)
+    local eInfo = eCard:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); eInfo:SetPoint("TOPLEFT", ep.status, "BOTTOMLEFT", 0, -12); eInfo:SetWidth(500); eInfo:SetJustifyH("LEFT")
     eInfo:SetText("Catch 40 Speckled Tastyfish in Stranglethorn Vale on Sundays (14:00-16:00) and turn them in to Riggle Bassbait in Booty Bay.\n\nRewards:\n• Arcanite Fishing Pole (+35 Fishing)\n• Hook of the Master Angler (Aquatic Form trinket)\n• Lucky Fishing Hat / Nat Pagle's Extreme Anglin' Boots / High Test Eternium Line\n• Rare Fish: Keefer's Angelfish, Dezian Queenfish, Brownell's Blue Striped Racer")
     subPanels.EXTRAVAGANZA = ep
 
@@ -926,12 +1074,8 @@ local function BuildAnglerUI(host)
     sndp:SetAllPoints()
     local function AddSoundCB(label, key, y)
         local cb = CreateFrame("CheckButton", nil, sndp, "UICheckButtonTemplate")
-        cb:SetSize(22, 22)
-        cb:SetPoint("TOPLEFT", 0, y)
-        cb:SetChecked(db[key] ~= false)
-        local lbl = cb:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-        lbl:SetPoint("LEFT", cb, "RIGHT", 4, 0)
-        lbl:SetText(label)
+        cb:SetSize(22, 22); cb:SetPoint("TOPLEFT", 0, y); cb:SetChecked(db[key] ~= false)
+        local lbl = cb:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); lbl:SetPoint("LEFT", cb, "RIGHT", 4, 0); lbl:SetText(label)
         cb:SetScript("OnClick", function(self) db[key] = self:GetChecked() and true or false end)
     end
     AddSoundCB("Louder splash while fishing (100% SFX, mute Music & Ambience)", "louderSplash", 0)
@@ -962,6 +1106,12 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
             if not session.startTime then session.startTime = GetTime() end
             Angler._lastCastStamp = GetTime()
             isChannelingFishing = true
+
+            local zName = GetCurrentZoneNames()
+            local zs = GetZoneStatsDB()
+            zs[zName] = zs[zName] or { casts = 0, catches = 0, totalValue = 0, fish = {} }
+            zs[zName].casts = (zs[zName].casts or 0) + 1
+
             EnableLouderSplash()
             UpdateFishKeyBinding()
             RefreshWidget()
@@ -988,6 +1138,7 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
         local itemID = tonumber(link:match("item:(%d+)"))
         if not itemID then return end
         local qty = tonumber(arg1:match("x(%d+)")) or 1
+        local itemName = (C_Item and C_Item.GetItemInfo and C_Item.GetItemInfo(itemID)) or ("Item #" .. itemID)
 
         local ah, vendor = GetItemPrice(itemID, link)
         session.catches = session.catches + qty
@@ -998,6 +1149,17 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
         db.lifetime.catches = (db.lifetime.catches or 0) + qty
         db.lifetime.vendor = (db.lifetime.vendor or 0) + (vendor * qty)
         db.lifetime.ah = (db.lifetime.ah or 0) + (ah * qty)
+
+        -- Record empirical catch stats for current zone
+        local zName = GetCurrentZoneNames()
+        local zs = GetZoneStatsDB()
+        zs[zName] = zs[zName] or { casts = 0, catches = 0, totalValue = 0, fish = {} }
+        local zr = zs[zName]
+        zr.catches = (zr.catches or 0) + qty
+        zr.totalValue = (zr.totalValue or 0) + (ah * qty)
+        zr.fish[itemID] = zr.fish[itemID] or { name = itemName, count = 0 }
+        zr.fish[itemID].name = itemName
+        zr.fish[itemID].count = (zr.fish[itemID].count or 0) + qty
 
         if db.catchSound and PlaySound then
             PlaySound((SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON) or 856, "Master")
@@ -1012,6 +1174,10 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
             RefreshWidget()
             RefreshAnglerUI()
         end
+
+    elseif event == "ZONE_CHANGED_NEW_AREA" or event == "ZONE_CHANGED" then
+        RefreshWidget()
+        RefreshAnglerUI()
 
     elseif event == "PLAYER_EQUIPMENT_CHANGED" then
         local poleOn = IsFishingPoleEquipped()
@@ -1051,6 +1217,7 @@ end)
 
 function Angler:OnEnable()
     GetDB()
+    GetZoneStatsDB()
     if ns.RegisterAnglerSubTab then
         ns:RegisterAnglerSubTab(BuildAnglerUI, RefreshAnglerUI)
     end
@@ -1059,6 +1226,8 @@ function Angler:OnEnable()
     ev:RegisterEvent("UNIT_SPELLCAST_CHANNEL_STOP")
     ev:RegisterEvent("CHAT_MSG_LOOT")
     ev:RegisterEvent("CHAT_MSG_SKILL")
+    ev:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+    ev:RegisterEvent("ZONE_CHANGED")
     ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
     ev:RegisterEvent("PLAYER_REGEN_DISABLED")
     ev:RegisterEvent("PLAYER_REGEN_ENABLED")
