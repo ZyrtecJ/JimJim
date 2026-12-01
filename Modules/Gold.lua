@@ -577,7 +577,7 @@ local function ShowRecipeDetail(entry)
     p.trackBtn:SetScript("OnClick", function()
         if not ns.TrackItem then ns:Print("Item Tracker module is disabled."); return end
         for _, mat in ipairs(entry.recipe.reagents) do
-            ns:TrackItem(mat.itemID, mat.qty * p._craftCount)
+            ns:TrackItem(mat.itemID, mat.qty * p._craftCount, entry.recipe.name)
         end
     end)
     p.openProfBtn:SetShown(entry.recipe.learned ~= false)

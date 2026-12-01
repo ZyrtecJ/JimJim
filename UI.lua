@@ -1,7 +1,7 @@
 local _, ns = ...
 
-local WINDOW_WIDTH = 860
-local WINDOW_HEIGHT = 560
+local WINDOW_WIDTH = 1040
+local WINDOW_HEIGHT = 600
 local SIDEBAR_WIDTH = 152
 
 ns.UI = {}
@@ -9,29 +9,88 @@ ns.tabs = {}
 ns.navButtons = {}
 
 local COLORS = {
-    bg = { 0.08, 0.07, 0.06, 0.96 },
-    sidebar = { 0.06, 0.05, 0.04, 0.98 },
-    card = { 0.12, 0.11, 0.09, 0.95 },
-    border = { 0.45, 0.36, 0.18, 0.95 },
-    borderSoft = { 0.28, 0.23, 0.14, 0.9 },
+    bg = { 0.07, 0.06, 0.05, 0.96 },
+    sidebar = { 0.05, 0.045, 0.04, 0.98 },
+    card = { 0.11, 0.10, 0.085, 0.95 },
+    border = { 0.55, 0.43, 0.20, 0.95 },
+    borderSoft = { 0.25, 0.21, 0.14, 0.95 },
     gold = { 0.90, 0.75, 0.32, 1 },
-    hover = { 0.22, 0.18, 0.11, 0.85 },
-    active = { 0.28, 0.22, 0.12, 0.95 },
+    hover = { 0.20, 0.17, 0.11, 0.92 },
+    active = { 0.25, 0.19, 0.09, 0.98 },
 }
 ns.UI.COLORS = COLORS
 
+ns.UI.PROF_ICONS = {
+    ["Alchemy"]        = "Interface\\Icons\\Trade_Alchemy",
+    ["Blacksmithing"]  = "Interface\\Icons\\Trade_BlackSmithing",
+    ["Enchanting"]     = "Interface\\Icons\\Trade_Engraving",
+    ["Engineering"]    = "Interface\\Icons\\Trade_Engineering",
+    ["Leatherworking"] = "Interface\\Icons\\Trade_LeatherWorking",
+    ["Tailoring"]      = "Interface\\Icons\\Trade_Tailoring",
+    ["Cooking"]        = "Interface\\Icons\\INV_Misc_Food_15",
+    ["First Aid"]      = "Interface\\Icons\\Spell_Holy_SealOfSacrifice",
+    ["Mining"]         = "Interface\\Icons\\Trade_Mining",
+    ["Herbalism"]      = "Interface\\Icons\\Trade_Herbalism",
+    ["Skinning"]       = "Interface\\Icons\\INV_Misc_Pelt_Wolf_01",
+    ["Fishing"]        = "Interface\\Icons\\Trade_Fishing",
+	["Lockpicking"]    = "Interface\\Icons\\Spell_Nature_MoonKey",
+}
+
+function ns.UI:GetBarTexture()
+    local LSM = LibStub and LibStub("LibSharedMedia-3.0", true)
+    if LSM and JimJimDB and JimJimDB.barTexture then
+        local tex = LSM:Fetch("statusbar", JimJimDB.barTexture, true)
+        if tex then return tex end
+    end
+    return "Interface\\TargetingFrame\\UI-StatusBar"
+end
+
 function ns.UI:ApplyBackdrop(frame, bgColor, borderColor, edgeSize)
     if not frame.SetBackdrop then return end
+    local bSize = (edgeSize and edgeSize >= 12) and 2 or 1
     frame:SetBackdrop({
         bgFile = "Interface\\Buttons\\WHITE8X8",
-        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        tile = true, tileSize = 16, edgeSize = edgeSize or 12,
-        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+        edgeFile = "Interface\\Buttons\\WHITE8X8",
+        tile = false, edgeSize = bSize,
+        insets = { left = bSize, right = bSize, top = bSize, bottom = bSize },
     })
     local bg = bgColor or COLORS.card
     local bd = borderColor or COLORS.borderSoft
     frame:SetBackdropColor(bg[1], bg[2], bg[3], bg[4] or 1)
     frame:SetBackdropBorderColor(bd[1], bd[2], bd[3], bd[4] or 1)
+
+    if not frame._grad then
+        local g = frame:CreateTexture(nil, "BACKGROUND", nil, 1)
+        g:SetPoint("TOPLEFT", bSize, -bSize)
+        g:SetPoint("BOTTOMRIGHT", -bSize, bSize)
+        g:SetColorTexture(1, 1, 1, 1)
+        if g.SetGradient and CreateColor then
+            g:SetGradient("VERTICAL", CreateColor(0, 0, 0, 0.24), CreateColor(1, 0.92, 0.70, 0.05))
+        else
+            g:SetAlpha(0)
+        end
+        frame._grad = g
+    end
+end
+
+function ns.UI:CreateFramedIcon(parent, size)
+    local holder = CreateFrame("Frame", nil, parent, BackdropTemplateMixin and "BackdropTemplate")
+    holder:SetSize(size, size)
+    holder:SetBackdrop({
+        bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Buttons\\WHITE8X8",
+        tile = false, edgeSize = 1,
+        insets = { left = 1, right = 1, top = 1, bottom = 1 },
+    })
+    holder:SetBackdropColor(0.04, 0.04, 0.04, 1)
+    holder:SetBackdropBorderColor(0.28, 0.23, 0.14, 0.95)
+
+    local tex = holder:CreateTexture(nil, "ARTWORK")
+    tex:SetPoint("TOPLEFT", 1, -1)
+    tex:SetPoint("BOTTOMRIGHT", -1, 1)
+    tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    holder.tex = tex
+    return holder
 end
 
 local NAV_ITEMS = {
@@ -54,11 +113,9 @@ end
 local function CreatePlaceholderTab(parent, title)
     local f = CreateFrame("Frame", nil, parent)
     f:SetAllPoints()
-
     local h = f:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
     h:SetPoint("TOPLEFT", 16, -16)
     h:SetText(title)
-
     local sub = f:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     sub:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -8)
     sub:SetText("Module not built yet. Ready to implement in Modules\\" .. title .. ".lua")
@@ -82,7 +139,7 @@ local function BuildSettingsTab(parent)
     local card = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate")
     card:SetPoint("TOPLEFT", sub, "BOTTOMLEFT", 0, -16)
     card:SetPoint("BOTTOMRIGHT", -16, 16)
-    ns.UI:ApplyBackdrop(card, COLORS.card, COLORS.borderSoft, 10)
+    ns.UI:ApplyBackdrop(card, COLORS.card, COLORS.borderSoft, 8)
 
     local listTitle = card:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     listTitle:SetPoint("TOPLEFT", 14, -14)
@@ -194,7 +251,7 @@ function ns:InitUI()
     local f = CreateFrame("Frame", "JimJimMainFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate")
     f:SetSize(WINDOW_WIDTH, WINDOW_HEIGHT)
     f:SetPoint("CENTER")
-    f:SetFrameStrata("HIGH")
+    f:SetFrameStrata("MEDIUM")
     f:SetMovable(true)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
@@ -222,19 +279,19 @@ function ns:InitUI()
 
     -- Top Header Bar
     local header = CreateFrame("Frame", nil, f)
-    header:SetPoint("TOPLEFT", 4, -4)
-    header:SetPoint("TOPRIGHT", -4, -4)
+    header:SetPoint("TOPLEFT", 2, -2)
+    header:SetPoint("TOPRIGHT", -2, -2)
     header:SetHeight(30)
 
     local headerBg = header:CreateTexture(nil, "BACKGROUND")
     headerBg:SetAllPoints()
-    headerBg:SetColorTexture(0.11, 0.09, 0.07, 0.95)
+    headerBg:SetColorTexture(0.10, 0.085, 0.065, 0.98)
 
     local headerLine = header:CreateTexture(nil, "ARTWORK")
     headerLine:SetPoint("BOTTOMLEFT", 0, 0)
     headerLine:SetPoint("BOTTOMRIGHT", 0, 0)
     headerLine:SetHeight(1)
-    headerLine:SetColorTexture(unpack(COLORS.border))
+    headerLine:SetColorTexture(unpack(COLORS.borderSoft))
 
     local title = header:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     title:SetPoint("CENTER", 0, 0)
@@ -247,7 +304,7 @@ function ns:InitUI()
     -- Left Sidebar
     local sidebar = CreateFrame("Frame", nil, f)
     sidebar:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, 0)
-    sidebar:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 4, 4)
+    sidebar:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 2, 2)
     sidebar:SetWidth(SIDEBAR_WIDTH)
 
     local sbBg = sidebar:CreateTexture(nil, "BACKGROUND")
@@ -324,12 +381,12 @@ function ns:InitUI()
         return b
     end
 
-    CreateQuickButton("Item Tracker", 42, { 0.32, 0.14, 0.10, 0.95 }, { 0.70, 0.35, 0.20, 0.95 }, function()
-        if ns.ToggleItemTracker then ns:ToggleItemTracker() else ns:Print("Item Tracker module coming next.") end
+    CreateQuickButton("Shopping List", 42, { 0.30, 0.13, 0.09, 0.95 }, { 0.72, 0.36, 0.22, 0.95 }, function()
+        if ns.ToggleItemTracker then ns:ToggleItemTracker() else ns:Print("Click here to see your items for crafting") end
     end)
 
-    CreateQuickButton("Trade Board", 72, { 0.12, 0.22, 0.14, 0.95 }, { 0.32, 0.62, 0.36, 0.95 }, function()
-        if ns.ToggleTradeBoard then ns:ToggleTradeBoard() else ns:Print("Trade Board module coming next.") end
+    CreateQuickButton("Message Board", 72, { 0.11, 0.21, 0.13, 0.95 }, { 0.32, 0.62, 0.36, 0.95 }, function()
+        if ns.ToggleTradeBoard then ns:ToggleTradeBoard() else ns:Print("Click here to see whos buying, selling, or looking for group") end
     end)
 
     local charFoot = sidebar:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
@@ -340,14 +397,14 @@ function ns:InitUI()
 
     local content = CreateFrame("Frame", nil, f)
     content:SetPoint("TOPLEFT", sidebar, "TOPRIGHT", 0, 0)
-    content:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -4, 4)
+    content:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -2, 2)
 
-    -- Minimap Button
+    -- Minimap Button (parented to UIParent so collector bars don't swallow it)
     if Minimap then
         if JimJimDB.showMinimap == nil then JimJimDB.showMinimap = true end
-        local mm = CreateFrame("Button", "JimJimMinimapButton", Minimap, BackdropTemplateMixin and "BackdropTemplate")
-        mm:SetSize(32, 32)
-        mm:SetFrameStrata("HIGH")
+        local mm = CreateFrame("Button", "JimJimMinimapButton", UIParent, BackdropTemplateMixin and "BackdropTemplate")
+        mm:SetSize(30, 30)
+        mm:SetFrameStrata("MEDIUM")
         mm:SetFrameLevel(15)
         mm:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonUp")
         mm:RegisterForDrag("LeftButton")
@@ -393,8 +450,8 @@ function ns:InitUI()
             GameTooltip:SetOwner(self, "ANCHOR_LEFT")
             GameTooltip:SetText("|cffe6c052JimJim|r v" .. ns.version)
             GameTooltip:AddLine("Left-Click: Toggle Main Window", 0.9, 0.9, 0.9)
-            GameTooltip:AddLine("Right-Click: Toggle Trade Board", 0.9, 0.9, 0.9)
-            GameTooltip:AddLine("Shift+Click: Toggle Item Tracker", 0.9, 0.9, 0.9)
+            GameTooltip:AddLine("Right-Click: Toggle Message Board", 0.9, 0.9, 0.9)
+            GameTooltip:AddLine("Shift+Click: Toggle Shopping List", 0.9, 0.9, 0.9)
             GameTooltip:AddLine("Ctrl+Click / Middle-Click: Toggle Fishing Bar", 0.4, 0.85, 1.0)
             GameTooltip:AddLine("Drag: Move icon around minimap", 0.6, 0.6, 0.6)
             GameTooltip:Show()
