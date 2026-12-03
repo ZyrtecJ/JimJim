@@ -90,11 +90,24 @@ local function HasCampBenefitsBuff()
     return status:find("Camp Benefits Active", 1, true) ~= nil
 end
 
+local function IsBackdropAllowedForPlayer(key)
+    local def = BACKDROP_DEFS[key]
+    if not def then return false end
+    if key == "Fishing" then return true end
+    local raceKey = GetPlayerRaceKey()
+    if key == raceKey then return true end
+    local fac = UnitFactionGroup("player") or "Neutral"
+    if fac == "Neutral" then
+        return def.faction == "Neutral"
+    end
+    return def.faction == fac
+end
+
 local function GetZoneBackdropKey()
     local zone = string.lower(((GetRealZoneText and GetRealZoneText()) or "") .. " " .. ((GetSubZoneText and GetSubZoneText()) or ""))
     if zone == " " then return nil end
     for token, key in pairs(ZONE_TO_BACKDROP) do
-        if zone:find(token, 1, true) then
+        if zone:find(token, 1, true) and IsBackdropAllowedForPlayer(key) then
             return key
         end
     end
@@ -120,12 +133,12 @@ local function BuildCharacterBackdropCycle()
     local list = { "AUTO", "ROTATE" }
     local seen = {}
     local function add(k)
-        if k and BACKDROP_DEFS[k] and not seen[k] then
+        if k and IsBackdropAllowedForPlayer(k) and not seen[k] then
             seen[k] = true
             table.insert(list, k)
         end
     end
-    -- Player's own race homeland first, then faction hub & Fishing Pier
+    -- Player's own race homeland first, then faction capital/hub, then same-faction homelands & Fishing Pier
     add(raceKey)
     if fac == "Horde" then
         add("Horde")
@@ -134,14 +147,10 @@ local function BuildCharacterBackdropCycle()
     else
         add("Skyborne")
     end
+    for _, k in ipairs(ALL_BACKDROP_ORDER) do
+        if k ~= "Fishing" then add(k) end
+    end
     add("Fishing")
-    -- Then same-faction homelands, followed by all remaining scenes
-    for _, k in ipairs(ALL_BACKDROP_ORDER) do
-        if BACKDROP_DEFS[k].faction == fac then add(k) end
-    end
-    for _, k in ipairs(ALL_BACKDROP_ORDER) do
-        add(k)
-    end
     return list
 end
 
@@ -151,7 +160,7 @@ local function BuildRotatePool()
     local pool = {}
     local seen = {}
     local function add(k)
-        if k and BACKDROP_DEFS[k] and not seen[k] then
+        if k and IsBackdropAllowedForPlayer(k) and not seen[k] then
             seen[k] = true
             table.insert(pool, k)
         end
@@ -164,10 +173,10 @@ local function BuildRotatePool()
     else
         add("Skyborne")
     end
-    add("Fishing")
     for _, k in ipairs(ALL_BACKDROP_ORDER) do
-        if BACKDROP_DEFS[k].faction == fac then add(k) end
+        if k ~= "Fishing" then add(k) end
     end
+    add("Fishing")
     return pool
 end
 
@@ -334,11 +343,24 @@ local function BuildHomeTab(parent)
     atmosGlow:Hide()
 
     local model = CreateFrame("PlayerModel", nil, modelCard)
-    model:SetPoint("TOPLEFT", 6, -7)
-    model:SetPoint("BOTTOMRIGHT", -6, 26)
+    model:SetPoint("TOPLEFT", 6, -42)
+    model:SetPoint("BOTTOMRIGHT", -6, 4)
     model:SetFrameLevel((bgFrame:GetFrameLevel() or 2) + 1)
-    model:SetUnit("player")
-    if model.SetAnimation then pcall(model.SetAnimation, model, 0) end
+
+    local facing = 0
+    local lastX = 0
+    local function SetupPlayerModel(resetFacing)
+        model:SetUnit("player")
+        if model.SetPosition then pcall(model.SetPosition, model, 0, 0, -0.12) end
+        if model.SetAnimation then pcall(model.SetAnimation, model, 0) end
+        if resetFacing then
+            facing = 0
+            if model.SetFacing then model:SetFacing(0) end
+        elseif model.SetFacing then
+            model:SetFacing(facing)
+        end
+    end
+    SetupPlayerModel(true)
 
     local overlayFrame = CreateFrame("Frame", nil, modelCard)
     overlayFrame:SetPoint("TOPLEFT", 4, -4)
@@ -356,8 +378,6 @@ local function BuildHomeTab(parent)
     factionAccent:SetPoint("TOPRIGHT", -1, -1)
     factionAccent:SetHeight(2)
 
-    local facing = 0
-    local lastX = 0
     local function ModelDragUpdate(self)
         local curX = GetCursorPosition()
         facing = facing + (curX - lastX) * 0.015
@@ -469,7 +489,7 @@ local function BuildHomeTab(parent)
             end
             chosenKey = pool[idx] or GetPlayerRaceKey()
             reason = string.format("Auto-Rotate (%d/%d)", idx, #pool)
-        elseif BACKDROP_DEFS[mode] then
+        elseif BACKDROP_DEFS[mode] and IsBackdropAllowedForPlayer(mode) then
             chosenKey = mode
             reason = "Pinned scene"
         else
@@ -549,7 +569,7 @@ local function BuildHomeTab(parent)
         GameTooltip:SetText(activeBackdropInfo.title or "Portrait Backdrop", 1, 0.85, 0.35)
         GameTooltip:AddLine("Active: " .. (activeBackdropInfo.reason or "") .. "  (" .. (activeBackdropInfo.tod or "Day") .. " lighting)", 0.85, 0.85, 0.85)
         GameTooltip:AddLine(" ", 1, 1, 1)
-        GameTooltip:AddLine("< / > Arrows: Cycle Auto, Rotate, and all 11 scenes", 0.7, 0.85, 1.0)
+        GameTooltip:AddLine("< / > Arrows: Cycle Auto, Rotate, and your faction scenes", 0.7, 0.85, 1.0)
         GameTooltip:AddLine("Left-Click: Dynamic (Auto) mode", 0.7, 0.85, 1.0)
         GameTooltip:AddLine("Right-Click: Auto-Rotate mode / next scene", 0.7, 0.85, 1.0)
         GameTooltip:AddLine("Drag Character: Rotate 3D model", 0.6, 0.6, 0.6)
@@ -714,14 +734,9 @@ local function BuildHomeTab(parent)
 
     local function Refresh(onTabShow, equipChanged)
         if onTabShow then
-            model:SetUnit("player")
-            facing = 0
-            if model.SetFacing then model:SetFacing(0) end
-            if model.SetAnimation then pcall(model.SetAnimation, model, 0) end
+            SetupPlayerModel(true)
         elseif equipChanged then
-            model:SetUnit("player")
-            if model.SetFacing then model:SetFacing(facing) end
-            if model.SetAnimation then pcall(model.SetAnimation, model, 0) end
+            SetupPlayerModel(false)
         end
         UpdateBackdrop(onTabShow == true)
 
