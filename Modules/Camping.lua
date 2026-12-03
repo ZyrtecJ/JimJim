@@ -246,56 +246,11 @@ local function GetMyProfSkillMap()
 end
 
 local function GetMerchantsFavorCount()
-    if C_CurrencyInfo and C_CurrencyInfo.GetCurrencyListSize and C_CurrencyInfo.GetCurrencyListInfo then
-        local okSize, size = pcall(C_CurrencyInfo.GetCurrencyListSize)
-        if okSize and size then
-            for i = 1, size do
-                local okInfo, info = pcall(C_CurrencyInfo.GetCurrencyListInfo, i)
-                if okInfo and info and info.name and string.lower(info.name):find("favor", 1, true) then
-                    return info.quantity or 0
-                end
-            end
-        end
-    end
-    local maxBags = NUM_BAG_SLOTS or 4
-    for bag = 0, maxBags do
-        local slots = C_Container.GetContainerNumSlots(bag) or 0
-        for slot = 1, slots do
-            local item = C_Container.GetContainerItemInfo(bag, slot)
-            if item and item.itemID and C_Item and C_Item.GetItemInfo then
-                local n = C_Item.GetItemInfo(item.itemID)
-                if n and string.lower(n):find("merchant's favor", 1, true) then
-                    return C_Item.GetItemCount(item.itemID, true) or 0
-                end
-            end
-        end
-    end
-    return 0
+    return ns:GetMerchantsFavorCount()
 end
 
 local function GetSupplyReputation()
-    local isHorde = IsHorde()
-    local targetName = isHorde and "durotar supply" or "azeroth commerce"
-    local displayFaction = isHorde and "Durotar Supply and Logistics" or "Azeroth Commerce Authority"
-    local npcHint = isHorde
-        and "Camp: The Barrens (49.7, 29.4 - West of Crossroads)  •  Crates: Dokimi  •  Scribe: Kurvelk Shadowhoof"
-        or  "Camp: Redridge (10.8, 72.7 - Three Corners)  •  Crates: Marcy Baker  •  Scribe: Dianne Softstep"
-
-    if C_Reputation and C_Reputation.GetNumFactions and C_Reputation.GetFactionDataByIndex then
-        local okN, n = pcall(C_Reputation.GetNumFactions)
-        if okN and n then
-            for i = 1, n do
-                local okD, data = pcall(C_Reputation.GetFactionDataByIndex, i)
-                if okD and data and data.name and string.lower(data.name):find(targetName, 1, true) then
-                    local standingLabel = _G["FACTION_STANDING_LABEL" .. (data.reaction or 4)] or "Neutral"
-                    local cur = (data.currentStanding or 0) - (data.currentReactionThreshold or 0)
-                    local max = math.max(1, (data.nextReactionThreshold or 3000) - (data.currentReactionThreshold or 0))
-                    return data.name, standingLabel, cur, max, npcHint
-                end
-            end
-        end
-    end
-    return displayFaction, "Neutral", 0, 3000, npcHint
+    return ns:GetSupplyReputation()
 end
 
 local function ParseCrateTooltip(bag, slot)
@@ -308,23 +263,28 @@ local function ParseCrateTooltip(bag, slot)
         local txt = line.leftText
         if idx > 1 and txt and txt ~= "" then
             local lt = string.lower(txt)
-            if not lt:find("soulbound", 1, true) and not lt:find("use:", 1, true) and not lt:find("unique", 1, true) then
+            local skip = lt:find("soulbound", 1, true)
+                or lt:find("binds ", 1, true)
+                or lt:find("use:", 1, true)
+                or lt:find("unique", 1, true)
+                or lt:find("requires ", 1, true)
+                or lt:find("right click", 1, true)
+                or lt:find("fill with", 1, true)
+            if not skip then
                 local qty, itemName = txt:match("(%d+)%s*[xX]?%s+(.+)")
                 if not qty then
                     itemName, qty = txt:match("(.+)%s+[xX](%d+)")
                 end
                 local parsedID, have, ah = nil, nil, nil
-                if itemName and C_Item and C_Item.GetItemInfo then
+                if itemName then
                     itemName = strtrim(itemName:gsub("[%.%(%)]", ""))
-                    local _, link = C_Item.GetItemInfo(itemName)
+                    local _, link = ns:SafeGetItemInfo(itemName)
                     if link then
                         parsedID = tonumber(link:match("item:(%d+)"))
                         if parsedID then
-                            have = C_Item.GetItemCount(parsedID, true) or 0
-                            if AucAdvanced and AucAdvanced.API and AucAdvanced.API.GetMarketValue then
-                                local okP, mv = pcall(AucAdvanced.API.GetMarketValue, link)
-                                if okP and mv and mv > 0 then ah = math.floor(mv) * (tonumber(qty) or 1) end
-                            end
+                            have = ns:SafeGetItemCount(parsedID, true)
+                            local mv = ns:GetMarketPrice(parsedID, link)
+                            if mv and mv > 0 then ah = mv * (tonumber(qty) or 1) end
                         end
                     end
                 end
@@ -343,13 +303,14 @@ end
 
 local function ScanWaylaidCratesInBags()
     local crates = {}
+    if not (C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemInfo) then return crates end
     local maxBags = NUM_BAG_SLOTS or 4
     for bag = 0, maxBags do
         local slots = C_Container.GetContainerNumSlots(bag) or 0
         for slot = 1, slots do
             local info = C_Container.GetContainerItemInfo(bag, slot)
-            if info and info.itemID and C_Item and C_Item.GetItemInfo then
-                local name = C_Item.GetItemInfo(info.itemID)
+            if info and info.itemID then
+                local name = info.itemName or ns:SafeGetItemInfo(info.itemID)
                 if name then
                     local lname = string.lower(name)
                     if lname:find("waylaid", 1, true) or lname:find("supply crate", 1, true) or lname:find("sealed crate", 1, true) then
@@ -374,14 +335,36 @@ end
 -- =========================
 -- REFRESH VIEWS
 -- =========================
+local CRATE_ICONS = {
+    ["White"] = "Interface\\Icons\\INV_Crate_01",
+    ["Green"] = "Interface\\Icons\\INV_Crate_04",
+}
+
+local function GetBlueprintIcon(bp)
+    if bp.name:find("Campfire", 1, true) then return "Interface\\Icons\\Spell_Fire_Fire" end
+    if bp.name:find("Tent", 1, true) then return "Interface\\Icons\\INV_Misc_Cape_11" end
+    if bp.name:find("Bot", 1, true) then return "Interface\\Icons\\INV_Gizmo_08" end
+    return (ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[bp.prof]) or "Interface\\Icons\\Spell_Fire_Fire"
+end
+
+local function GetFavorRewardIcon(item)
+    if item.name:find("Kodo", 1, true) then return "Interface\\Icons\\Ability_Mount_Kodo_01" end
+    if item.name:find("Packmule", 1, true) then return "Interface\\Icons\\INV_Box_PetCarrier_01" end
+    if item.name:find("Tabard", 1, true) then return "Interface\\Icons\\INV_Shirt_GuildTabard_01" end
+    if item.name:find("Receipt", 1, true) or item.name:find("Quill", 1, true) then return "Interface\\Icons\\INV_Scroll_03" end
+    if item.name:find("Certification", 1, true) then return "Interface\\Icons\\INV_Misc_Note_02" end
+    return (ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[item.prof]) or "Interface\\Icons\\INV_Misc_Coin_02"
+end
+
 local function RefreshSuppliesView()
     if not suppliesView or not suppliesView:IsShown() then return end
 
     local favor = GetMerchantsFavorCount()
     suppliesView.favorVal:SetText(tostring(favor))
 
-    local facName, standing, cur, max, npcHint = GetSupplyReputation()
-    suppliesView.repTitle:SetText(string.format("%s   |cffe6c052%s (%d / %d)|r   •   |cffaaaaaaWrits: 75 / 125 / 200 Rep  •  Forged Receipt (Friendly): 50 Rep|r", facName, standing, cur, max))
+    local facName, standing, cur, max, npcHint, isExalted = GetSupplyReputation()
+    local repStr = isExalted and (standing .. " (Max)") or string.format("%s (%d / %d)", standing, cur, max)
+    suppliesView.repTitle:SetText(string.format("%s   |cffe6c052%s|r   •   |cffaaaaaaWrits: 75 / 125 / 200 Rep  •  Forged Receipt (Friendly): 50 Rep|r", facName, repStr))
     suppliesView.repNpc:SetText(npcHint)
     suppliesView.repBar:SetMinMaxValues(0, max)
     suppliesView.repBar:SetValue(math.max(0, math.min(cur, max)))
@@ -410,16 +393,17 @@ local function RefreshSuppliesView()
                 row = CreateFrame("Frame", nil, suppliesView.cratesChild, BackdropTemplateMixin and "BackdropTemplate")
                 row:SetSize(830, 58)
                 crateRows[i] = row
-                row.icon = row:CreateTexture(nil, "ARTWORK"); row.icon:SetSize(24, 24); row.icon:SetPoint("TOPLEFT", 10, -10)
-                row.name = row:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 4)
-                row.details = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); row.details:SetPoint("TOPLEFT", row.icon, "BOTTOMLEFT", 0, -4); row.details:SetWidth(710); row.details:SetJustifyH("LEFT")
+                row.iconHolder = ns.UI:CreateFramedIcon(row, 32)
+                row.iconHolder:SetPoint("TOPLEFT", 10, -10)
+                row.name = row:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); row.name:SetPoint("TOPLEFT", row.iconHolder, "TOPRIGHT", 10, -1)
+                row.details = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); row.details:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -4); row.details:SetWidth(680); row.details:SetJustifyH("LEFT")
                 row.trackBtn = CreateFrame("Button", nil, row, BackdropTemplateMixin and "BackdropTemplate")
-                row.trackBtn:SetSize(74, 22); row.trackBtn:SetPoint("TOPRIGHT", -10, -10)
+                row.trackBtn:SetSize(96, 22); row.trackBtn:SetPoint("TOPRIGHT", -10, -10)
                 ns.UI:ApplyBackdrop(row.trackBtn, { 0.16, 0.25, 0.14, 0.95 }, { 0.35, 0.65, 0.35, 0.95 }, 6)
-                local tt = row.trackBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); tt:SetPoint("CENTER"); tt:SetText("Track")
+                local tt = row.trackBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); tt:SetPoint("CENTER"); tt:SetText("Shopping List")
             end
             ns.UI:ApplyBackdrop(row, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
-            row.icon:SetTexture(c.icon or 134400)
+            row.iconHolder.tex:SetTexture(c.icon or 134400)
             row.name:SetText(c.name .. (c.count > 1 and (" x" .. c.count) or ""))
 
             local summaryLines = {}
@@ -444,7 +428,7 @@ local function RefreshSuppliesView()
                 end)
             end
 
-            local h = math.max(52, 34 + (row.details:GetStringHeight() or 14) + 10)
+            local h = math.max(54, 34 + (row.details:GetStringHeight() or 14) + 10)
             row:SetHeight(h)
             row:EnableMouse(true)
             row:SetScript("OnEnter", function(self)
@@ -466,35 +450,40 @@ local function RefreshSuppliesView()
             local row = crateGuideRows[i]
             if not row then
                 row = CreateFrame("Frame", nil, suppliesView.guideChild, BackdropTemplateMixin and "BackdropTemplate")
-                row:SetSize(830, 44)
+                row:SetSize(830, 50)
+                ns.UI:ApplyBackdrop(row, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
                 crateGuideRows[i] = row
-                row.name = row:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); row.name:SetPoint("TOPLEFT", 10, -7)
-                row.bundles = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); row.bundles:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -4); row.bundles:SetWidth(690); row.bundles:SetJustifyH("LEFT")
+                row.iconHolder = ns.UI:CreateFramedIcon(row, 30)
+                row.iconHolder:SetPoint("LEFT", 10, 0)
+                row.name = row:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); row.name:SetPoint("TOPLEFT", row.iconHolder, "TOPRIGHT", 10, 2); row.name:SetWidth(620); row.name:SetJustifyH("LEFT"); row.name:SetWordWrap(false)
+                row.bundles = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); row.bundles:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -4); row.bundles:SetWidth(620); row.bundles:SetJustifyH("LEFT")
                 row.reward = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); row.reward:SetPoint("RIGHT", -12, 0)
             end
-            ns.UI:ApplyBackdrop(row, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
+            row.iconHolder.tex:SetTexture(CRATE_ICONS[cg.quality] or "Interface\\Icons\\INV_Crate_01")
             local qColor = (cg.quality == "Green") and "|cff1eff00" or "|cffffffff"
             row.name:SetText(string.format("%s%s|r   |cffaaaaaa(%s • Req Lv %d)|r", qColor, cg.name, cg.tier, cg.reqLv))
             row.bundles:SetText("Fill with ONE of:  |cffcccccc" .. cg.bundles .. "|r")
             row.reward:SetText(string.format("|cff44dd66+%d Favor|r  |cffaaaaaa(%s)|r", cg.favor, cg.coin))
+            local rowH = math.max(50, 26 + (row.bundles:GetStringHeight() or 14) + 12)
+            row:SetHeight(rowH)
             row:ClearAllPoints(); row:SetPoint("TOPLEFT", 0, -y)
-            y = y + 48; row:Show()
+            y = y + rowH + 4; row:Show()
         end
         suppliesView.guideChild:SetHeight(math.max(y, 1))
 
     else
         for k, b in pairs(suppliesView.favorFilterBtns or {}) do
             if k == favorFilter then
-                ns.UI:ApplyBackdrop(b, ns.UI.COLORS.active, ns.UI.COLORS.gold, 6)
+                ns.UI:SetBackdropColors(b, ns.UI.COLORS.active, ns.UI.COLORS.gold)
                 b.txt:SetTextColor(1, 0.85, 0.35)
             else
-                ns.UI:ApplyBackdrop(b, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
+                ns.UI:SetBackdropColors(b, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft)
                 b.txt:SetTextColor(0.82, 0.82, 0.82)
             end
         end
 
         local q = string.lower(strtrim(favorSearch or ""))
-        local isH = IsHorde()
+        local isH = ns:IsHorde()
         local filtered = {}
         for _, item in ipairs(FAVOR_REWARDS) do
             local matchFilter = (favorFilter == "ALL") or (favorFilter == item.prof)
@@ -513,22 +502,27 @@ local function RefreshSuppliesView()
             local row = favorRows[i]
             if not row then
                 row = CreateFrame("Frame", nil, suppliesView.spendChild, BackdropTemplateMixin and "BackdropTemplate")
-                row:SetSize(830, 46)
+                row:SetSize(830, 52)
+                ns.UI:ApplyBackdrop(row, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
                 favorRows[i] = row
-                row.name = row:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); row.name:SetPoint("TOPLEFT", 10, -7)
-                row.note = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); row.note:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -4); row.note:SetWidth(710); row.note:SetJustifyH("LEFT")
+                row.iconHolder = ns.UI:CreateFramedIcon(row, 30)
+                row.iconHolder:SetPoint("LEFT", 10, 0)
+                row.name = row:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); row.name:SetPoint("TOPLEFT", row.iconHolder, "TOPRIGHT", 10, 2); row.name:SetWidth(665); row.name:SetJustifyH("LEFT"); row.name:SetWordWrap(false)
+                row.note = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); row.note:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -4); row.note:SetWidth(665); row.note:SetJustifyH("LEFT")
                 row.cost = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); row.cost:SetPoint("RIGHT", -12, 0)
             end
-            ns.UI:ApplyBackdrop(row, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
+            row.iconHolder.tex:SetTexture(GetFavorRewardIcon(item))
             local vInfo = FAVOR_VENDORS[item.prof]
             local vendorName = vInfo and (isH and vInfo.h or vInfo.a) or ""
             local skillStr = (item.skill and item.skill > 0) and string.format("%s %d", item.prof, item.skill) or item.prof
-            row.name:SetText(string.format("%s   |cffaaaaaa(%s • Rep: %s • Vendor: %s)|r", item.name, skillStr, item.reqRep, vendorName))
-            row.note:SetText(item.note)
+            row.name:SetText(string.format("%s   |cffaaaaaa(%s • %s)|r", item.name, skillStr, item.reqRep))
+            row.note:SetText(item.note .. (vendorName ~= "" and ("  |cff888888[" .. vendorName .. "]|r") or ""))
             local canAfford = favor >= item.cost
             row.cost:SetText(string.format("%s%d Favor|r", canAfford and "|cff44dd66" or "|cffffcc33", item.cost))
+            local rowH = math.max(52, 26 + (row.note:GetStringHeight() or 14) + 12)
+            row:SetHeight(rowH)
             row:ClearAllPoints(); row:SetPoint("TOPLEFT", 0, -y)
-            y = y + 50; row:Show()
+            y = y + rowH + 4; row:Show()
         end
         suppliesView.spendChild:SetHeight(math.max(y, 1))
     end
@@ -537,15 +531,19 @@ end
 local function RefreshBlueprintsView()
     if not blueprintView or not blueprintView:IsShown() then return end
 
+    if blueprintView.camp101Status and ns.GetCampBenefitStatus then
+        blueprintView.camp101Status:SetText("Status: " .. ns:GetCampBenefitStatus())
+    end
+
     local myProfs = GetMyProfSkillMap()
     local q = string.lower(strtrim(campSearch or ""))
 
     for k, b in pairs(blueprintView.filterBtns or {}) do
         if k == campFilter then
-            ns.UI:ApplyBackdrop(b, ns.UI.COLORS.active, ns.UI.COLORS.gold, 6)
+            ns.UI:SetBackdropColors(b, ns.UI.COLORS.active, ns.UI.COLORS.gold)
             b.txt:SetTextColor(1, 0.85, 0.35)
         else
-            ns.UI:ApplyBackdrop(b, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
+            ns.UI:SetBackdropColors(b, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft)
             b.txt:SetTextColor(0.82, 0.82, 0.82)
         end
     end
@@ -573,18 +571,21 @@ local function RefreshBlueprintsView()
         local row = bpRows[i]
         if not row then
             row = CreateFrame("Frame", nil, blueprintView.scrollChild, BackdropTemplateMixin and "BackdropTemplate")
-            row:SetSize(830, 58)
+            row:SetSize(830, 62)
+            ns.UI:ApplyBackdrop(row, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
             bpRows[i] = row
+            row.iconHolder = ns.UI:CreateFramedIcon(row, 34)
+            row.iconHolder:SetPoint("LEFT", 10, 0)
             row.title = row:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-            row.title:SetPoint("TOPLEFT", 10, -7)
+            row.title:SetPoint("TOPLEFT", row.iconHolder, "TOPRIGHT", 10, 4); row.title:SetWidth(650); row.title:SetJustifyH("LEFT"); row.title:SetWordWrap(false)
             row.sub = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-            row.sub:SetPoint("TOPLEFT", row.title, "BOTTOMLEFT", 0, -4); row.sub:SetWidth(700); row.sub:SetJustifyH("LEFT")
+            row.sub:SetPoint("TOPLEFT", row.title, "BOTTOMLEFT", 0, -4); row.sub:SetWidth(650); row.sub:SetJustifyH("LEFT")
             row.mats = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-            row.mats:SetPoint("TOPLEFT", row.sub, "BOTTOMLEFT", 0, -3); row.mats:SetWidth(700); row.mats:SetJustifyH("LEFT")
+            row.mats:SetPoint("TOPLEFT", row.sub, "BOTTOMLEFT", 0, -3); row.mats:SetWidth(650); row.mats:SetJustifyH("LEFT")
             row.status = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
             row.status:SetPoint("RIGHT", -12, 0)
         end
-        ns.UI:ApplyBackdrop(row, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
+        row.iconHolder.tex:SetTexture(GetBlueprintIcon(bp))
         local mySkill = myProfs[bp.prof]
         local hasSkill = mySkill and mySkill >= bp.skill
         local stationBadge = bp.station and "   |cffe6c052[Crafting Station]|r" or ""
@@ -598,9 +599,11 @@ local function RefreshBlueprintsView()
             row.status:SetText("|cff888888" .. bp.prof .. "|r")
         end
 
+        local rowH = math.max(62, 26 + (row.sub:GetStringHeight() or 14) + (row.mats:GetStringHeight() or 14) + 14)
+        row:SetHeight(rowH)
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", 0, -y)
-        y = y + 62
+        y = y + rowH + 4
         row:Show()
     end
     blueprintView.scrollChild:SetHeight(math.max(y, 1))
@@ -677,8 +680,9 @@ local function BuildCampingTab(parent)
         { k = "SPEND",  l = "Spend Your Favor (Recipes & Rewards)" },
     }) do
         local btn = CreateFrame("Button", nil, suppliesView, BackdropTemplateMixin and "BackdropTemplate")
+        ns.UI:ApplyBackdrop(btn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
         btn.txt = btn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); btn.txt:SetPoint("CENTER"); btn.txt:SetText(st.l)
-        btn:SetSize((btn.txt:GetStringWidth() or 110) + 24, 22)
+        btn:SetSize(math.max(btn.txt:GetStringWidth() or 0, 96) + 24, 22)
         if not prevST then btn:SetPoint("TOPLEFT", favCard, "BOTTOMLEFT", 0, -10) else btn:SetPoint("LEFT", prevST, "RIGHT", 6, 0) end
         btn:SetScript("OnClick", function() activeFavorTab = st.k; RefreshSuppliesView() end)
         suppliesView.subTabBtns[st.k] = btn
@@ -710,27 +714,34 @@ local function BuildCampingTab(parent)
     suppliesView.spendBox:Hide()
 
     local fSearch = CreateFrame("EditBox", nil, suppliesView.spendBox, "InputBoxTemplate")
-    fSearch:SetSize(180, 20); fSearch:SetPoint("TOPLEFT", 4, -2); fSearch:SetAutoFocus(false)
-    fSearch:SetScript("OnTextChanged", function(self) favorSearch = self:GetText() or ""; RefreshSuppliesView() end)
-    local fPH = fSearch:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); fPH:SetPoint("LEFT", 4, 0); fPH:SetText("Search recipes & rewards...")
-    fSearch:HookScript("OnTextChanged", function(self) fPH:SetShown((self:GetText() or "") == "") end)
+    fSearch:SetSize(150, 20); fSearch:SetPoint("TOPLEFT", 4, -2); fSearch:SetAutoFocus(false)
+    local fPH = fSearch:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); fPH:SetPoint("LEFT", 4, 0); fPH:SetText("Search rewards...")
+    fSearch:SetScript("OnTextChanged", function(self)
+        local t = self:GetText() or ""
+        fPH:SetShown(t == "")
+        favorSearch = t
+        RefreshSuppliesView()
+    end)
+    fSearch:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    fSearch:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
 
     local prevFF
     for _, tab in ipairs({
         { k = "ALL",            l = "All" },
-        { k = "Rewards",        l = "Mount / Pet / Scribe" },
-        { k = "Alchemy",        l = "Alch (28)" },
-        { k = "Blacksmithing",  l = "BS (61)" },
-        { k = "Cooking",        l = "Cook (6)" },
-        { k = "Enchanting",     l = "Ench (39)" },
-        { k = "Engineering",    l = "Eng (26)" },
-        { k = "Leatherworking", l = "LW (81)" },
-        { k = "Tailoring",      l = "Tailor (67)" },
+        { k = "Rewards",        l = "Rewards" },
+        { k = "Alchemy",        l = "Alch" },
+        { k = "Blacksmithing",  l = "BS" },
+        { k = "Cooking",        l = "Cook" },
+        { k = "Enchanting",     l = "Ench" },
+        { k = "Engineering",    l = "Eng" },
+        { k = "Leatherworking", l = "LW" },
+        { k = "Tailoring",      l = "Tailor" },
     }) do
         local b = CreateFrame("Button", nil, suppliesView.spendBox, BackdropTemplateMixin and "BackdropTemplate")
         b:SetHeight(20)
+        ns.UI:ApplyBackdrop(b, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
         b.txt = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); b.txt:SetPoint("CENTER"); b.txt:SetText(tab.l)
-        b:SetWidth((b.txt:GetStringWidth() or 32) + 12)
+        b:SetWidth(math.max(b.txt:GetStringWidth() or 0, 28) + 12)
         if not prevFF then b:SetPoint("LEFT", fSearch, "RIGHT", 8, 0) else b:SetPoint("LEFT", prevFF, "RIGHT", 4, 0) end
         b:SetScript("OnClick", function() favorFilter = tab.k; RefreshSuppliesView() end)
         suppliesView.favorFilterBtns[tab.k] = b
@@ -741,24 +752,44 @@ local function BuildCampingTab(parent)
     spScroll:SetPoint("TOPLEFT", 0, -28); spScroll:SetPoint("BOTTOMRIGHT", -22, 0)
     suppliesView.spendChild = CreateFrame("Frame", nil, spScroll); suppliesView.spendChild:SetSize(830, 1); spScroll:SetScrollChild(suppliesView.spendChild)
 
-    -- 2. CAMPING BLUEPRINTS VIEW
+    -- 2. CAMPING BLUEPRINTS VIEW + CAMPING 101 SUMMARY
     blueprintView = CreateFrame("Frame", nil, f)
     blueprintView:SetPoint("TOPLEFT", 0, -44)
     blueprintView:SetPoint("BOTTOMRIGHT", 0, 0)
     blueprintView:Hide()
     blueprintView.filterBtns = {}
 
+    local camp101 = CreateFrame("Frame", nil, blueprintView, BackdropTemplateMixin and "BackdropTemplate")
+    camp101:SetPoint("TOPLEFT", 14, -2); camp101:SetSize(842, 46)
+    ns.UI:ApplyBackdrop(camp101, { 0.14, 0.11, 0.06, 0.95 }, ns.UI.COLORS.borderSoft, 8)
+    local c101Title = camp101:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    c101Title:SetPoint("TOPLEFT", 10, -7); c101Title:SetText("|cffe6c052Camping 101:|r Place a Campfire Kit (Basic 1 / Journeyman 90 / Expert 200), add profession camp items, and /sit 1 min for 1-hr buffs.")
+    blueprintView.camp101Status = camp101:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    blueprintView.camp101Status:SetPoint("TOPLEFT", c101Title, "BOTTOMLEFT", 0, -4)
+    blueprintView.camp101Status:SetText("Status: " .. (ns.GetCampBenefitStatus and ns:GetCampBenefitStatus() or "--"))
+
     local bSearch = CreateFrame("EditBox", nil, blueprintView, "InputBoxTemplate")
-    bSearch:SetSize(220, 20); bSearch:SetPoint("TOPLEFT", 16, -4); bSearch:SetAutoFocus(false)
-    bSearch:SetScript("OnTextChanged", function(self) campSearch = self:GetText() or ""; RefreshBlueprintsView() end)
+    bSearch:SetSize(220, 20); bSearch:SetPoint("TOPLEFT", 16, -54); bSearch:SetAutoFocus(false)
     local bPH = bSearch:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); bPH:SetPoint("LEFT", 4, 0); bPH:SetText("Search blueprints, bosses, buffs...")
-    bSearch:HookScript("OnTextChanged", function(self) bPH:SetShown((self:GetText() or "") == "") end)
+    bSearch:SetScript("OnTextChanged", function(self)
+        local t = self:GetText() or ""
+        bPH:SetShown(t == "")
+        campSearch = t
+        RefreshBlueprintsView()
+    end)
+    bSearch:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    bSearch:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+
+    local stationCount = 0
+    for _, bp in ipairs(CAMPING_BLUEPRINTS) do
+        if bp.station then stationCount = stationCount + 1 end
+    end
 
     local prevCF
     for _, tab in ipairs({
-        { k = "ALL",            l = "All (35)" },
+        { k = "ALL",            l = "All (" .. #CAMPING_BLUEPRINTS .. ")" },
         { k = "MINE",           l = "My Profs" },
-        { k = "STATIONS",       l = "Stations (11)" },
+        { k = "STATIONS",       l = "Stations (" .. stationCount .. ")" },
         { k = "Cooking",        l = "Cook" },
         { k = "Alchemy",        l = "Alch" },
         { k = "Blacksmithing",  l = "BS" },
@@ -774,16 +805,17 @@ local function BuildCampingTab(parent)
     }) do
         local b = CreateFrame("Button", nil, blueprintView, BackdropTemplateMixin and "BackdropTemplate")
         b:SetHeight(20)
+        ns.UI:ApplyBackdrop(b, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
         b.txt = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); b.txt:SetPoint("CENTER"); b.txt:SetText(tab.l)
-        b:SetWidth((b.txt:GetStringWidth() or 32) + 12)
-        if not prevCF then b:SetPoint("TOPLEFT", 14, -30) else b:SetPoint("LEFT", prevCF, "RIGHT", 4, 0) end
+        b:SetWidth(math.max(b.txt:GetStringWidth() or 0, 26) + 12)
+        if not prevCF then b:SetPoint("TOPLEFT", 14, -80) else b:SetPoint("LEFT", prevCF, "RIGHT", 4, 0) end
         b:SetScript("OnClick", function() campFilter = tab.k; RefreshBlueprintsView() end)
         blueprintView.filterBtns[tab.k] = b
         prevCF = b
     end
 
     local bpScroll = CreateFrame("ScrollFrame", nil, blueprintView, "UIPanelScrollFrameTemplate")
-    bpScroll:SetPoint("TOPLEFT", 12, -58); bpScroll:SetPoint("BOTTOMRIGHT", -30, 12)
+    bpScroll:SetPoint("TOPLEFT", 12, -108); bpScroll:SetPoint("BOTTOMRIGHT", -30, 12)
     blueprintView.scrollChild = CreateFrame("Frame", nil, bpScroll); blueprintView.scrollChild:SetSize(830, 1); bpScroll:SetScrollChild(blueprintView.scrollChild)
 
     SelectSub("SUPPLIES")
@@ -792,15 +824,22 @@ local function BuildCampingTab(parent)
 end
 
 local bagEv = CreateFrame("Frame")
-bagEv:SetScript("OnEvent", function()
-    if Camping._enabled and suppliesView and suppliesView:IsShown() then
+bagEv:SetScript("OnEvent", function(_, event, unit)
+    if not Camping._enabled then return end
+    if event == "UNIT_AURA" and unit ~= "player" then return end
+    if suppliesView and suppliesView:IsShown() then
         RefreshSuppliesView()
+    end
+    if blueprintView and blueprintView:IsShown() then
+        RefreshBlueprintsView()
     end
 end)
 
 function Camping:OnEnable()
     bagEv:RegisterEvent("BAG_UPDATE_DELAYED")
     bagEv:RegisterEvent("CURRENCY_DISPLAY_UPDATE")
+    bagEv:RegisterEvent("UPDATE_FACTION")
+    bagEv:RegisterEvent("UNIT_AURA")
     ns:RegisterTab("Camping", BuildCampingTab, function()
         if activeCampSub == "SUPPLIES" then RefreshSuppliesView() else RefreshBlueprintsView() end
     end)

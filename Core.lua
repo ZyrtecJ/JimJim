@@ -1,9 +1,312 @@
 local ADDON_NAME, ns = ...
 
 ns.addonTitle = "JimJim"
-ns.version = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON_NAME, "Version")) or "0.2.0"
+local rawVersion = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON_NAME, "Version")) or "1.0.0"
+if rawVersion == "@project-version@" or rawVersion == "" then
+    rawVersion = "1.0.0-dev"
+else
+    rawVersion = rawVersion:gsub("^[vV]", "")
+end
+ns.version = rawVersion
 ns.modules = {}
 ns.moduleOrder = {}
+
+-- Shared vendor buy prices (copper) for common Classic / WoW Forever crafting reagents
+ns.VENDOR_BUY_PRICES = {
+    [159]    = 25,    -- Refreshing Spring Water
+    [1179]   = 125,   -- Ice Cold Milk
+    [2320]   = 10,    -- Coarse Thread
+    [2321]   = 100,   -- Fine Thread
+    [4291]   = 500,   -- Silken Thread
+    [8343]   = 2000,  -- Heavy Silken Thread
+    [14341]  = 5000,  -- Rune Thread
+    [2678]   = 10,    -- Mild Spices
+    [2692]   = 40,    -- Hot Spices
+    [3713]   = 160,   -- Soothing Spices
+    [3371]   = 4,     -- Empty Vial
+    [3372]   = 40,    -- Leaded Vial
+    [8925]   = 500,   -- Crystal Vial
+    [4289]   = 50,    -- Salt
+    [8150]   = 500,   -- Deeprock Salt
+    [2880]   = 100,   -- Weak Flux
+    [3466]   = 2000,  -- Strong Flux
+    [3857]   = 500,   -- Coal
+    [4470]   = 38,    -- Simple Wood
+    [11291]  = 4500,  -- Star Wood
+    [17034]  = 200,   -- Maple Seed
+    [17035]  = 400,   -- Stranglethorn Seed
+    [247786] = 50,    -- Mote of Magic (WoW Forever)
+    [6217]   = 124,   -- Copper Rod
+    [2604]   = 50,    -- Red Dye
+    [2605]   = 100,   -- Green Dye
+    [4340]   = 350,   -- Gray Dye
+    [4341]   = 500,   -- Yellow Dye
+    [4342]   = 2500,  -- Purple Dye
+    [6260]   = 50,    -- Blue Dye
+    [6261]   = 1000,  -- Orange Dye
+    [2324]   = 25,    -- Bleach
+    [2325]   = 1000,  -- Black Dye
+    [10290]  = 2500,  -- Pink Dye
+    [2723]   = 50,    -- Bottle of Dalaran Noir
+    [8932]   = 400,   -- Alterac Swiss
+    [30817]  = 25,    -- Simple Flour
+    [4399]   = 200,   -- Wooden Stock
+    [4400]   = 2000,  -- Heavy Stock
+    [6530]   = 100,   -- Nightcrawlers
+    [6529]   = 50,    -- Shiny Bauble
+    [6532]   = 250,   -- Bright Baubles
+}
+
+function ns:IsHorde()
+    return UnitFactionGroup("player") == "Horde"
+end
+
+function ns:GetRealmFactionKey()
+    return (GetRealmName() or "Realm") .. ":" .. (UnitFactionGroup("player") or "Neutral")
+end
+
+function ns:SafeGetItemInfo(itemRef)
+    if not itemRef then return nil end
+    if C_Item and C_Item.GetItemInfo then return C_Item.GetItemInfo(itemRef) end
+    if GetItemInfo then return GetItemInfo(itemRef) end
+    return nil
+end
+
+function ns:SafeGetItemCount(itemID, includeBank)
+    if not itemID then return 0 end
+    if includeBank == nil then includeBank = true end
+    if C_Item and C_Item.GetItemCount then
+        return C_Item.GetItemCount(itemID, includeBank) or 0
+    end
+    if GetItemCount then
+        return GetItemCount(itemID, includeBank) or 0
+    end
+    return 0
+end
+
+function ns:SafeGetItemIcon(itemID)
+    if not itemID then return 134400 end
+    if C_Item and C_Item.GetItemIconByID then
+        return C_Item.GetItemIconByID(itemID) or 134400
+    end
+    if GetItemIcon then
+        return GetItemIcon(itemID) or 134400
+    end
+    return 134400
+end
+
+function ns:SafeGetItemSellPrice(itemID)
+    if not itemID then return 0 end
+    local _, _, _, _, _, _, _, _, _, _, sellPrice = ns:SafeGetItemInfo(itemID)
+    return tonumber(sellPrice) or 0
+end
+
+function ns:RequestItemData(itemID)
+    if itemID and C_Item and C_Item.RequestLoadItemDataByID then
+        pcall(C_Item.RequestLoadItemDataByID, itemID)
+    end
+end
+
+function ns:GetMyProfessions()
+    local map = {}
+    if GetProfessions and GetProfessionInfo then
+        local p1, p2, arch, fish, cook, fa = GetProfessions()
+        for _, idx in ipairs({ p1, p2, arch, fish, cook, fa }) do
+            if idx then
+                local name, icon, skill, maxSkill = GetProfessionInfo(idx)
+                if name then
+                    map[name] = { skill = skill or 0, max = maxSkill or 0, icon = icon, index = idx }
+                end
+            end
+        end
+    elseif GetNumSkillLines and GetSkillLineInfo then
+        for i = 1, GetNumSkillLines() do
+            local name, isHeader, _, skillRank, _, _, skillMaxRank = GetSkillLineInfo(i)
+            if name and not isHeader and skillMaxRank and skillMaxRank > 0 then
+                map[name] = { skill = skillRank or 0, max = skillMaxRank or 0, icon = ns.UI and ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[name] }
+            end
+        end
+    end
+    return map
+end
+
+function ns:GetPriceSourceName()
+    if AucAdvanced and AucAdvanced.API and AucAdvanced.API.GetMarketValue then return "Auctioneer"
+    elseif Auctionator and Auctionator.API and Auctionator.API.v1 then return "Auctionator"
+    elseif TSM_API and TSM_API.GetCustomPriceValue then return "TSM"
+    elseif GetAuctionBuyout then return "GetAuctionBuyout"
+    end
+    return "None (Vendor only)"
+end
+
+local function QueryAucStat(statName, ref)
+    if not (AucAdvanced and AucAdvanced.Modules and AucAdvanced.Modules.Stat) then return nil end
+    local mod = AucAdvanced.Modules.Stat[statName]
+    if mod and mod.GetPriceArray then
+        local ok, arr = pcall(mod.GetPriceArray, ref)
+        if ok and type(arr) == "table" then return arr end
+    end
+    return nil
+end
+
+function ns:GetMarketPrice(itemID, itemLink)
+    if not itemID then return nil end
+    local ref = itemLink or ("item:" .. tostring(itemID))
+    if AucAdvanced and AucAdvanced.API and AucAdvanced.API.GetMarketValue then
+        local ok, mv = pcall(AucAdvanced.API.GetMarketValue, ref)
+        if ok and mv and mv > 0 then return math.floor(mv) end
+    end
+    if AucAdvanced and AucAdvanced.Modules and AucAdvanced.Modules.Util
+       and AucAdvanced.Modules.Util.Appraiser and AucAdvanced.Modules.Util.Appraiser.GetPrice then
+        -- Appraiser.GetPrice returns (bid, buy, net, ...)
+        local ok, bid, buy = pcall(AucAdvanced.Modules.Util.Appraiser.GetPrice, ref)
+        local p = (ok and buy and buy > 0) and buy or (ok and bid and bid > 0 and bid)
+        if p then return math.floor(p) end
+    end
+    if Auctionator and Auctionator.API and Auctionator.API.v1 and Auctionator.API.v1.GetAuctionPriceByItemID then
+        local ok, p = pcall(Auctionator.API.v1.GetAuctionPriceByItemID, "JimJim", itemID)
+        if ok and p and p > 0 then return math.floor(p) end
+    end
+    if TSM_API and TSM_API.GetCustomPriceValue then
+        local ok, p = pcall(TSM_API.GetCustomPriceValue, "DBMarket", "i:" .. tostring(itemID))
+        if ok and p and p > 0 then return math.floor(p) end
+    end
+    if GetAuctionBuyout then
+        local ok, p = pcall(GetAuctionBuyout, itemID)
+        if ok and p and p > 0 then return math.floor(p) end
+    end
+    -- Fallback to JimJim's own realm-scoped price snapshot
+    if JimJimDB and JimJimDB.priceHistory then
+        local rfKey = ns:GetRealmFactionKey()
+        local bucket = JimJimDB.priceHistory[rfKey]
+        local hist = (bucket and bucket[itemID]) or JimJimDB.priceHistory[itemID]
+        if type(hist) == "table" and #hist > 0 then
+            local last = hist[#hist]
+            if last and (last.m or last.b) then return math.floor(last.m or last.b) end
+        end
+    end
+    return nil
+end
+
+function ns:GetMinBuyoutPrice(itemID, itemLink)
+    if not itemID then return nil end
+    local ref = itemLink or ("item:" .. tostring(itemID))
+    if Auctionator and Auctionator.API and Auctionator.API.v1 and Auctionator.API.v1.GetAuctionPriceByItemID then
+        local ok, p = pcall(Auctionator.API.v1.GetAuctionPriceByItemID, "JimJim", itemID)
+        if ok and p and p > 0 then return math.floor(p) end
+    end
+    local simpleArr = QueryAucStat("Simple", ref)
+    if simpleArr then
+        local p = simpleArr.minBuyout or simpleArr.min
+        if p and p > 0 then return math.floor(p) end
+    end
+    local histArr = QueryAucStat("Histogram", ref)
+    if histArr and histArr.min and histArr.min > 0 then
+        return math.floor(histArr.min)
+    end
+    if TSM_API and TSM_API.GetCustomPriceValue then
+        local ok, p = pcall(TSM_API.GetCustomPriceValue, "DBMinBuyout", "i:" .. tostring(itemID))
+        if ok and p and p > 0 then return math.floor(p) end
+    end
+    if GetAuctionBuyout then
+        local ok, p = pcall(GetAuctionBuyout, itemID)
+        if ok and p and p > 0 then return math.floor(p) end
+    end
+    if JimJimDB and JimJimDB.priceHistory then
+        local rfKey = ns:GetRealmFactionKey()
+        local bucket = JimJimDB.priceHistory[rfKey]
+        local hist = (bucket and bucket[itemID]) or JimJimDB.priceHistory[itemID]
+        if type(hist) == "table" and #hist > 0 then
+            local last = hist[#hist]
+            if last and (last.b or last.m) then return math.floor(last.b or last.m) end
+        end
+    end
+    return ns:GetMarketPrice(itemID, itemLink)
+end
+
+-- Returns (copperPrice, sourceKind) where sourceKind is "vendor", "ah", or nil
+function ns:GetReagentPrice(itemID, mode, itemLink)
+    if not itemID then return nil, nil end
+    local v = ns.VENDOR_BUY_PRICES[itemID]
+    if v then return v, "vendor" end
+    local p = (mode == "min") and ns:GetMinBuyoutPrice(itemID, itemLink) or ns:GetMarketPrice(itemID, itemLink)
+    if p and p > 0 then return p, "ah" end
+    return nil, nil
+end
+
+function ns:GetMerchantsFavorCount()
+    if C_CurrencyInfo and C_CurrencyInfo.GetCurrencyListSize and C_CurrencyInfo.GetCurrencyListInfo then
+        local okSize, size = pcall(C_CurrencyInfo.GetCurrencyListSize)
+        if okSize and size then
+            for i = 1, size do
+                local okInfo, info = pcall(C_CurrencyInfo.GetCurrencyListInfo, i)
+                if okInfo and info and not info.isHeader and info.name and string.lower(info.name):find("favor", 1, true) then
+                    return info.quantity or 0
+                end
+            end
+        end
+    end
+    if C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemInfo then
+        local maxBags = NUM_BAG_SLOTS or 4
+        for bag = 0, maxBags do
+            local slots = C_Container.GetContainerNumSlots(bag) or 0
+            for slot = 1, slots do
+                local item = C_Container.GetContainerItemInfo(bag, slot)
+                if item and item.itemID then
+                    local n = item.itemName or ns:SafeGetItemInfo(item.itemID)
+                    if n and string.lower(n):find("merchant's favor", 1, true) then
+                        return ns:SafeGetItemCount(item.itemID, true)
+                    end
+                end
+            end
+        end
+    end
+    return 0
+end
+
+function ns:GetSupplyReputation()
+    local isHorde = ns:IsHorde()
+    local targetName = isHorde and "durotar supply" or "azeroth commerce"
+    local displayFaction = isHorde and "Durotar Supply and Logistics" or "Azeroth Commerce Authority"
+    local npcHint = isHorde
+        and "Camp: The Barrens (49.7, 29.4 - West of Crossroads)  •  Crates: Dokimi  •  Scribe: Kurvelk Shadowhoof"
+        or  "Camp: Redridge (10.8, 72.7 - Three Corners)  •  Crates: Marcy Baker  •  Scribe: Dianne Softstep"
+
+    if C_Reputation and C_Reputation.GetNumFactions and C_Reputation.GetFactionDataByIndex then
+        local okN, n = pcall(C_Reputation.GetNumFactions)
+        if okN and n then
+            for i = 1, n do
+                local okD, data = pcall(C_Reputation.GetFactionDataByIndex, i)
+                if okD and data and data.name and string.lower(data.name):find(targetName, 1, true) then
+                    local reaction = data.reaction or 4
+                    local standingLabel = _G["FACTION_STANDING_LABEL" .. reaction] or "Neutral"
+                    local minT = data.currentReactionThreshold or 0
+                    local maxT = data.nextReactionThreshold or 3000
+                    local rawCur = (data.currentStanding or 0) - minT
+                    local span = maxT - minT
+                    if reaction >= 8 or span <= 0 then
+                        return data.name, standingLabel, 999, 999, npcHint, true
+                    end
+                    return data.name, standingLabel, math.max(0, rawCur), span, npcHint, false
+                end
+            end
+        end
+    elseif GetNumFactions and GetFactionInfo then
+        for i = 1, GetNumFactions() do
+            local name, _, standingID, barMin, barMax, barValue = GetFactionInfo(i)
+            if name and string.lower(name):find(targetName, 1, true) then
+                local reaction = standingID or 4
+                local standingLabel = _G["FACTION_STANDING_LABEL" .. reaction] or "Neutral"
+                local span = (barMax or 3000) - (barMin or 0)
+                if reaction >= 8 or span <= 0 then
+                    return name, standingLabel, 999, 999, npcHint, true
+                end
+                return name, standingLabel, math.max(0, (barValue or 0) - (barMin or 0)), span, npcHint, false
+            end
+        end
+    end
+    return displayFaction, "Neutral", 0, 3000, npcHint, false
+end
 
 function ns:Print(msg)
     DEFAULT_CHAT_FRAME:AddMessage("|cffd4af37[JimJim]|r " .. tostring(msg))
@@ -45,17 +348,20 @@ function ns:SetModuleEnabled(key, state)
     JimJimDB.modules[key] = enable
 
     if enable and not mod._enabled then
+        mod._enabled = true
         if mod.OnEnable then
             local ok, err = pcall(mod.OnEnable, mod)
             if not ok then geterrorhandler()(err) end
         end
-        mod._enabled = true
     elseif not enable and mod._enabled then
+        mod._enabled = false
         if mod.OnDisable then
             local ok, err = pcall(mod.OnDisable, mod)
             if not ok then geterrorhandler()(err) end
         end
-        mod._enabled = false
+    end
+    if ns.OnModuleStateChanged then
+        pcall(ns.OnModuleStateChanged, ns, key, enable)
     end
     return true
 end
@@ -106,6 +412,31 @@ SlashCmdList["JIMJIM"] = function(msg)
     elseif cmd == "config" or cmd == "options" or cmd == "settings" then
         if ns.ShowMainWindow then ns:ShowMainWindow("Settings") end
         return
+    elseif cmd == "list" or cmd == "shop" or cmd == "shopping" or cmd == "track" then
+        if ns:IsModuleEnabled("ItemTracker") and ns.ToggleItemTracker then ns:ToggleItemTracker()
+        else ns:Print("Shopping List module is disabled in Settings.") end
+        return
+    elseif cmd == "board" or cmd == "msg" or cmd == "messages" or cmd == "trade" then
+        if ns:IsModuleEnabled("TradeBoard") and ns.ToggleTradeBoard then ns:ToggleTradeBoard()
+        else ns:Print("Message Board module is disabled in Settings.") end
+        return
+    elseif cmd == "fish" or cmd == "fishing" or cmd == "angler" then
+        if ns:IsModuleEnabled("Angler") and ns.ToggleFishingWidget then ns:ToggleFishingWidget()
+        else ns:Print("Angler module is disabled in Settings.") end
+        return
+    elseif cmd == "farm" or cmd == "farming" then
+        if ns:IsModuleEnabled("Professions") and ns.ToggleFarmingSession then ns:ToggleFarmingSession(false)
+        else ns:Print("Professions module is disabled in Settings.") end
+        return
+    elseif cmd == "legacy" or cmd == "cost" or cmd == "150" or cmd == "225" or cmd == "300" then
+        if ns:IsModuleEnabled("Professions") and ns.OpenLegacyPoints then
+            local arg = (cmd == "150" or cmd == "225" or cmd == "300") and cmd or rest
+            ns:OpenLegacyPoints(arg)
+        else ns:Print("Professions module is disabled in Settings.") end
+        return
+    elseif cmd == "help" then
+        ns:Print("Commands: |cffe6c052/jj|r (Main Window) | |cffe6c052/jj legacy [150|225|300]|r (Legacy Point Shortcuts) | |cffe6c052/jj list|r (Shopping List) | |cffe6c052/jj board|r (Message Board) | |cffe6c052/jj fish|r (Fishing Bar) | |cffe6c052/jj farm|r (Farming Session) | |cffe6c052/jj config|r | |cffe6c052/jj status|r")
+        return
     elseif cmd == "toggle" and rest then
         local target = string.lower(strtrim(rest))
         for _, key in ipairs(ns.moduleOrder) do
@@ -119,7 +450,7 @@ SlashCmdList["JIMJIM"] = function(msg)
         ns:Print("Unknown module: " .. rest)
         return
     elseif cmd == "status" then
-        ns:Print("v" .. ns.version .. " (" .. #ns.moduleOrder .. " modules). Commands: /jj | /jj config | /jj toggle <module>")
+        ns:Print("v" .. ns.version .. " (" .. #ns.moduleOrder .. " modules). Type |cffe6c052/jj help|r for all commands.")
         for _, key in ipairs(ns.moduleOrder) do
             local state = ns:IsModuleEnabled(key) and "|cff00ff00ON|r" or "|cffff4444OFF|r"
             ns:Print("  [" .. state .. "] " .. key .. " (" .. ns.modules[key].name .. ")")

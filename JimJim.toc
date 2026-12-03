@@ -2,7 +2,7 @@
 ## Title: JimJim
 ## Notes: 1-to-1 modular crafting, gold-making, fishing, and profession suite for WoW Forever.
 ## Author: You
-## Version: 0.7.8
+## Version: @project-version@
 ## SavedVariables: JimJimDB
 ## SavedVariablesPerCharacter: JimJimCharDB
 
@@ -13,6 +13,7 @@ Modules\TradeBoard.lua
 Modules\ItemTracker.lua
 Modules\Gold.lua
 Modules\Professions.lua
+Modules\LegacyPoints.lua
 Modules\Angler.lua
 Modules\Alts.lua
 Modules\Codex.lua

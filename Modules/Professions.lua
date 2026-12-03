@@ -11,7 +11,7 @@ local selectedGatherProf = nil
 local selectedStepIndex = nil
 local selectedLockpickIndex = nil
 
-local profFrame, gatheringView, craftingView, lockpickingView, anglerHostView
+local profFrame, gatheringView, craftingView, lockpickingView, anglerHostView, legacyHostView
 local craftStepRows, gatherStepRows, lockpickStepRows, suggRows = {}, {}, {}, {}
 
 local CRAFTING_ORDER = {
@@ -19,29 +19,20 @@ local CRAFTING_ORDER = {
     "Leatherworking", "Tailoring", "Cooking", "First Aid",
 }
 local GATHERING_ORDER = { "Mining", "Herbalism", "Skinning", "Fishing" }
+ns.CRAFTING_ORDER = CRAFTING_ORDER
 
 local function GetAuctionOrVendorPrice(itemID, itemLink)
-    if AucAdvanced and AucAdvanced.API and AucAdvanced.API.GetMarketValue then
-        local ok, mv = pcall(AucAdvanced.API.GetMarketValue, itemLink or ("item:" .. tostring(itemID)))
-        if ok and mv and mv > 0 then return math.floor(mv) end
-    end
-    if Auctionator and Auctionator.API and Auctionator.API.v1 and Auctionator.API.v1.GetAuctionPriceByItemID then
-        local ok, p = pcall(Auctionator.API.v1.GetAuctionPriceByItemID, "JimJim", itemID)
-        if ok and p and p > 0 then return math.floor(p) end
-    end
-    if C_Item and C_Item.GetItemInfo then
-        local _, _, _, _, _, _, _, _, _, _, sellPrice = C_Item.GetItemInfo(itemID)
-        if sellPrice and sellPrice > 0 then return sellPrice end
-    end
-    return 0
+    local ah = ns:GetMarketPrice(itemID, itemLink)
+    if ah and ah > 0 then return ah end
+    return ns:SafeGetItemSellPrice(itemID)
 end
 
 local function SafeGetItemCount(itemID)
-    return (C_Item and C_Item.GetItemCount) and (C_Item.GetItemCount(itemID, true) or 0) or 0
+    return ns:SafeGetItemCount(itemID, true)
 end
 
 local function SafeGetItemIcon(itemID)
-    return (C_Item and C_Item.GetItemIconByID) and C_Item.GetItemIconByID(itemID) or 134400
+    return ns:SafeGetItemIcon(itemID)
 end
 
 local CRAFTING_GUIDES = {
@@ -192,9 +183,9 @@ local CRAFTING_GUIDES = {
         { min = 250, max = 260, name = "Stonescale Oil",               qty = 47, source = "ALCH Artisan Trainer (keep all 94 oils)", mats = { { id = 13422, name = "Stonescale Eel", qty = 47 }, { id = 3372, name = "Leaded Vial", qty = 47 } } },
         { min = 250, max = 265, name = "Elixir of Greater Intellect (Alt: no Eel)", qty = 21, source = "ALCH Artisan Trainer", mats = { { id = 8839, name = "Blindweed", qty = 21 }, { id = 3358, name = "Khadgar's Whisker", qty = 21 }, { id = 8925, name = "Crystal Vial", qty = 21 } } },
         { min = 260, max = 265, name = "Elixir of Greater Intellect",  qty = 12, source = "ALCH Artisan Trainer", mats = { { id = 8839, name = "Blindweed", qty = 12 }, { id = 3358, name = "Khadgar's Whisker", qty = 12 }, { id = 8925, name = "Crystal Vial", qty = 12 } } },
-        { min = 265, max = 300, name = "Elixir of Greater Defense",    qty = 44, source = "Recipe: Elixir of Superior Defense: Kor'geld (Org) / Soolie Berryfizz (IF)", mats = { { id = 13423, name = "Stonescale Oil", qty = 88 }, { id = 8838, name = "Sungrass", qty = 44 }, { id = 8925, name = "Crystal Vial", qty = 44 } } },
+        { min = 265, max = 300, name = "Elixir of Superior Defense",   qty = 44, source = "Recipe: Elixir of Superior Defense: Kor'geld (Org) / Soolie Berryfizz (IF)", mats = { { id = 13423, name = "Stonescale Oil", qty = 88 }, { id = 8838, name = "Sungrass", qty = 44 }, { id = 8925, name = "Crystal Vial", qty = 44 } } },
         { min = 265, max = 300, name = "Superior Mana Potion (Alt: no Oil)", qty = 55, source = "Vendor: Algernon (UC) / Ulthir (Darnassus)", mats = { { id = 8838, name = "Sungrass", qty = 110 }, { id = 8839, name = "Blindweed", qty = 110 }, { id = 8925, name = "Crystal Vial", qty = 55 } } },
-        { min = 275, max = 275, name = "Recipe: Transmute Arcanite (47hr CD)", qty = 1, source = "Vendor: Alchemist Pestlezugg (Gadgetzan, Tanaris - 5g)", mats = { { id = 12359, name = "Thorium Bar", qty = 1 }, { id = 12363, name = "Arcane Crystal", qty = 1 } } },
+        { min = 275, max = 300, name = "Recipe: Transmute Arcanite (47hr CD)", qty = 1, source = "Vendor: Alchemist Pestlezugg (Gadgetzan, Tanaris - 5g)", mats = { { id = 12359, name = "Thorium Bar", qty = 1 }, { id = 12363, name = "Arcane Crystal", qty = 1 } } },
     },
     ["First Aid"] = {
         { min = 1,   max = 40,  name = "Linen Bandage",                  qty = 50, source = "FA Trainer", mats = { { id = 2589, name = "Linen Cloth", qty = 50 } } },
@@ -210,7 +201,7 @@ local CRAFTING_GUIDES = {
         { min = 150, max = 180, name = "Silk Bandage",                   qty = 47, source = "FA Trainer + Book: Arathi / Dustwallow", mats = { { id = 4306, name = "Silk Cloth", qty = 47 } } },
         { min = 180, max = 210, name = "Heavy Silk Bandage",             qty = 47, source = "Manual: Heavy Silk Bandage (Arathi / Dustwallow)", mats = { { id = 4306, name = "Silk Cloth", qty = 94 } } },
         { min = 210, max = 225, name = "Mageweave Bandage",              qty = 19, source = "Manual: Mageweave Bandage (Arathi / Dustwallow)", mats = { { id = 4338, name = "Mageweave Cloth", qty = 19 } } },
-        { min = 225, max = 225, reqMaxSkill = 300, name = "Artisan Quest: Triage (Unlock 300)", qty = 1, source = "Quest (Lv 35): Theramore / Hammerfall", mats = { { id = 4338, name = "Mageweave Cloth", qty = 89 }, { id = 14047, name = "Runecloth", qty = 71 } } },
+        { min = 225, max = 225, reqMaxSkill = 300, name = "Artisan Quest: Triage (Unlock 300)", qty = 1, source = "Quest (Lv 35): Theramore / Hammerfall (uses quest bandages)", mats = {} },
         { min = 225, max = 240, name = "Mageweave Bandage",              qty = 29, source = "Manual: Mageweave Bandage (do Triage at 225 first!)", mats = { { id = 4338, name = "Mageweave Cloth", qty = 29 } } },
         { min = 240, max = 260, name = "Heavy Mageweave Bandage",        qty = 30, source = "Doctor: Theramore / Hammerfall (talk at 240)", mats = { { id = 4338, name = "Mageweave Cloth", qty = 60 } } },
         { min = 260, max = 290, name = "Runecloth Bandage",              qty = 47, source = "Doctor: Theramore / Hammerfall (talk at 260)", mats = { { id = 14047, name = "Runecloth", qty = 47 } } },
@@ -585,34 +576,41 @@ end
 
 local function GetFactionSource(src)
     if not src then return "" end
-    local h = IsHorde()
+    local h = ns:IsHorde()
     for _, pair in ipairs(FACTION_PAIRS) do
         if src:find(pair[1], 1, true) then
-            src = src:gsub(pair[1]:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1"), h and pair[3] or pair[2])
+            local rep = (h and pair[3] or pair[2]):gsub("%%", "%%%%")
+            src = src:gsub(pair[1]:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1"), rep)
         end
     end
     return src
 end
 
+ns.CRAFTING_GUIDES = CRAFTING_GUIDES
+ns.GetFactionSource = GetFactionSource
+
 local function GetStepZones(step)
-    if IsHorde() then return step.hordeZones or step.zones or "" end
+    if ns:IsHorde() then return step.hordeZones or step.zones or "" end
     return step.allianceZones or step.zones or ""
 end
 
 local function GetStepTip(step)
-    if IsHorde() then return step.hordeTip or step.tip or "" end
+    if ns:IsHorde() then return step.hordeTip or step.tip or "" end
     return step.allianceTip or step.tip or ""
 end
+
 local function FindActiveStep(steps, skill, maxSkill)
     if not steps or #steps == 0 then return nil, nil end
     maxSkill = maxSkill or 300
+    -- Pass 1: Surface rank unlock books/quests as soon as skill >= step.min and cap < reqMaxSkill
     for idx, step in ipairs(steps) do
-        if step.reqMaxSkill then
-            -- If this is a rank unlock book/quest, suggest it once we reach step.min if we haven't unlocked the rank yet
-            if skill >= step.min and maxSkill < step.reqMaxSkill then
-                return step, idx
-            end
-        elseif skill < step.max then
+        if step.reqMaxSkill and skill >= step.min and maxSkill < step.reqMaxSkill then
+            return step, idx
+        end
+    end
+    -- Pass 2: First non-milestone step whose max exceeds current skill
+    for idx, step in ipairs(steps) do
+        if not step.reqMaxSkill and skill < step.max then
             return step, idx
         end
     end
@@ -621,31 +619,65 @@ end
 
 function ns:GetNextStepSuggestions()
     local suggestions = {}
+    local learnedMap = {}
     for _, p in ipairs(GetMyProfessions()) do
+        learnedMap[p.name] = true
         if GATHERING_GUIDES[p.name] then
             local step, idx = FindActiveStep(GATHERING_GUIDES[p.name], p.skill, p.maxSkill)
-            if step then
+            if step and p.skill < 300 then
                 table.insert(suggestions, {
                     profName = p.name, icon = p.icon, skill = p.skill, maxSkill = p.maxSkill,
-                    isGather = true, stepIndex = idx,
-                    title = string.format("Level %s: %s", p.name, step.name),
+                    isGather = true, stepIndex = idx, tip = GetStepTip(step),
+                    title = string.format("Level %s: %s (%d-%d)", p.name, step.name, step.min, step.max),
                     detail = string.format("(%d / %d)  Zones: %s", p.skill, p.maxSkill, GetStepZones(step)),
                 })
             end
         elseif CRAFTING_GUIDES[p.name] then
             local step, idx = FindActiveStep(CRAFTING_GUIDES[p.name], p.skill, p.maxSkill)
-            if step then
+            if step and p.skill < 300 then
                 local rangeLabel = step.reqMaxSkill and string.format("Req %d", step.min) or string.format("%d-%d", step.min, step.max)
                 local actionLabel = step.reqMaxSkill and "Unlock Rank" or string.format("Craft ~%dx", step.qty)
                 table.insert(suggestions, {
                     profName = p.name, icon = p.icon, skill = p.skill, maxSkill = p.maxSkill,
-                    isGather = false, stepIndex = idx, mats = step.mats,
+                    isGather = false, stepIndex = idx, mats = step.mats, stepName = step.name,
                     title = string.format("Level %s: %s (%s)", p.name, step.name, rangeLabel),
                     detail = string.format("(%d / %d)  %s  •  %s", p.skill, p.maxSkill, actionLabel, GetFactionSource(step.source)),
                 })
             end
         end
     end
+
+    -- Lockpicking suggestion if Rogue and < 300
+    local lp = GetLockpickingInfo()
+    if lp.knows and lp.skill < 300 then
+        local step, idx = FindActiveStep(LOCKPICKING_GUIDE, lp.skill, lp.maxSkill)
+        if step then
+            local sName = (IsHorde() and step.hordeName) or step.allianceName or step.name or ""
+            table.insert(suggestions, {
+                profName = "Lockpicking", icon = lp.icon, skill = lp.skill, maxSkill = lp.maxSkill,
+                isGather = false, isLockpick = true, stepIndex = idx, tip = GetStepTip(step),
+                title = string.format("Level Lockpicking: %s (%d-%d)", sName, step.min, step.max),
+                detail = string.format("(%d / %d)  Zone: %s", lp.skill, lp.maxSkill, GetStepZones(step)),
+            })
+        end
+    end
+
+    -- Remind if secondary professions aren't learned yet
+    for _, sec in ipairs({
+        { name = "First Aid", isGather = false, icon = "Interface\\Icons\\Spell_Holy_SealOfSacrifice", desc = "Bandages & Healing Potions (doesn't use a primary profession slot!)" },
+        { name = "Cooking",   isGather = false, icon = "Interface\\Icons\\INV_Misc_Food_15",           desc = "Basic Campfire Kit & food buffs (doesn't use a primary profession slot!)" },
+        { name = "Fishing",   isGather = true,  icon = "Interface\\Icons\\Trade_Fishing",              desc = "Catch fish for Cooking & Alchemy (doesn't use a primary profession slot!)" },
+    }) do
+        if not learnedMap[sec.name] then
+            table.insert(suggestions, {
+                profName = sec.name, icon = sec.icon, skill = 0, maxSkill = 75,
+                isGather = sec.isGather, unlearned = true,
+                title = "Learn Secondary Profession: " .. sec.name,
+                detail = sec.desc,
+            })
+        end
+    end
+
     return suggestions
 end
 
@@ -713,9 +745,9 @@ local function RefreshFarmingWindow()
     farmGphText:SetText(ns:FormatMoney(elapsed >= 5 and math.floor((farming.totalValue / elapsed) * 3600) or 0) .. "/hr")
 
     if farming.active then
-        ns.UI:ApplyBackdrop(farmStartBtn, { 0.35, 0.14, 0.12, 0.95 }, { 0.85, 0.35, 0.30, 0.95 }, 8); farmStartBtn.txt:SetText("Stop Farming")
+        ns.UI:SetBackdropColors(farmStartBtn, { 0.35, 0.14, 0.12, 0.95 }, { 0.85, 0.35, 0.30, 0.95 }); farmStartBtn.txt:SetText("Stop Farming")
     else
-        ns.UI:ApplyBackdrop(farmStartBtn, { 0.16, 0.25, 0.14, 0.95 }, { 0.35, 0.65, 0.35, 0.95 }, 8); farmStartBtn.txt:SetText(elapsed > 0 and "Resume" or "Start Farming")
+        ns.UI:SetBackdropColors(farmStartBtn, { 0.16, 0.25, 0.14, 0.95 }, { 0.35, 0.65, 0.35, 0.95 }); farmStartBtn.txt:SetText(elapsed > 0 and "Resume" or "Start Farming")
     end
 
     local sorted = {}
@@ -728,12 +760,12 @@ local function RefreshFarmingWindow()
         local row = farmRowPool[i]
         if not row then
             row = CreateFrame("Frame", nil, farmScrollChild, BackdropTemplateMixin and "BackdropTemplate")
-            row:SetSize(272, 24); farmRowPool[i] = row
+            row:SetSize(272, 24); ns.UI:ApplyBackdrop(row, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
+            farmRowPool[i] = row
             row.icon = row:CreateTexture(nil, "ARTWORK"); row.icon:SetSize(16, 16); row.icon:SetPoint("LEFT", 6, 0)
             row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0); row.name:SetWidth(160); row.name:SetJustifyH("LEFT"); row.name:SetWordWrap(false)
             row.val = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); row.val:SetPoint("RIGHT", -6, 0)
         end
-        ns.UI:ApplyBackdrop(row, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
         row.icon:SetTexture(entry.icon or SafeGetItemIcon(entry.itemID))
         row.name:SetText(entry.name .. " x" .. entry.count)
         row.val:SetText(ns:FormatMoney(entry.unitPrice * entry.count))
@@ -770,6 +802,7 @@ local function CreateFarmingWindow()
 
     farmStartBtn = CreateFrame("Button", nil, f, BackdropTemplateMixin and "BackdropTemplate")
     farmStartBtn:SetSize(110, 22); farmStartBtn:SetPoint("BOTTOMLEFT", 10, 10)
+    ns.UI:ApplyBackdrop(farmStartBtn, { 0.16, 0.25, 0.14, 0.95 }, { 0.35, 0.65, 0.35, 0.95 }, 8)
     farmStartBtn.txt = farmStartBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); farmStartBtn.txt:SetPoint("CENTER")
     farmStartBtn:SetScript("OnClick", function()
         if farming.active then farming.elapsedBeforePause = GetFarmElapsed(); farming.active = false
@@ -792,10 +825,20 @@ local function CreateFarmingWindow()
         if self._tick >= 1 then self._tick = 0; RefreshFarmingWindow() end
     end)
     farmFrame = f
+    if ns.RegisterFloatingWindow then
+        ns:RegisterFloatingWindow(f, function(win)
+            win:ClearAllPoints()
+            win:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -24, -100)
+        end)
+    end
     return f
 end
 
 function ns:ToggleFarmingSession(forceStart)
+    if not Professions._enabled then
+        ns:Print("Professions module is disabled in Settings.")
+        return
+    end
     local f = CreateFarmingWindow()
     if forceStart and not farming.active then farming.startTime = GetTime(); farming.active = true; f:Show(); f:Raise()
     elseif f:IsShown() and not forceStart then f:Hide()
@@ -803,6 +846,14 @@ function ns:ToggleFarmingSession(forceStart)
     if f:IsShown() and C_Timer and C_Timer.After then C_Timer.After(0, function() if f:IsShown() then f:Raise() end end) end
     RefreshFarmingWindow()
 end
+
+local GATHER_STEP_ICONS = {
+    ["Mining"]    = { 2770, 2771, 2772, 3858, 10620, 12363 },
+    ["Herbalism"] = { 2447, 2450, 3356, 3821, 8831, 8838, 13463 },
+    ["Skinning"]  = { 2934, 2319, 4234, 4304, 8170 },
+    ["Fishing"]   = { 6529, 6530, 16083, 6532, 19022, 13759 },
+}
+local LOCKPICK_STEP_ICONS = { 16882, 6354, 16883, 16884, 16885 }
 
 local function RefreshCraftingView()
     if not craftingView or not craftingView:IsShown() then return end
@@ -830,23 +881,44 @@ local function RefreshCraftingView()
     if not selectedStepIndex or not steps[selectedStepIndex] then selectedStepIndex = activeIdx or 1 end
     local displayStep = steps[selectedStepIndex] or activeStep
 
-    local hint = knowsProf and ("|cff44dd66Right-Click a step: Open " .. selectedCraftProf .. "|r") or ("|cff888888(" .. selectedCraftProf .. " not learned)|r")
-    craftingView.headerTitle:SetText(string.format("%s   |cffaaaaaa(%d / %d)|r   •   %s", selectedCraftProf, curSkill, curMax, hint))
+    local profIconStr = ns.UI.FormatInlineIcon and ns.UI:FormatInlineIcon((ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[selectedCraftProf]) or 134400, 16) or ""
+    local hint = knowsProf and ("|cff44dd66Use 'Open Prof' button to craft|r") or ("|cff888888(" .. selectedCraftProf .. " not learned)|r")
+    craftingView.headerTitle:SetText(string.format("%s %s   |cffaaaaaa(%d / %d)|r   •   %s", profIconStr, selectedCraftProf, curSkill, curMax, hint))
+
+    if craftingView.openProfBtn and not (InCombatLockdown and InCombatLockdown()) then
+        if knowsProf then
+            craftingView.openProfBtn:SetAttribute("type", "spell")
+            craftingView.openProfBtn:SetAttribute("spell", selectedCraftProf)
+            craftingView.openProfBtn.txt:SetText("Open " .. selectedCraftProf)
+            craftingView.openProfBtn:Show()
+        else
+            craftingView.openProfBtn:Hide()
+        end
+    end
+    if craftingView.costBtn then
+        craftingView.costBtn:SetScript("OnClick", function()
+            if ns.OpenLegacyPoints then ns:OpenLegacyPoints(selectedCraftProf) end
+        end)
+    end
 
     if displayStep then
         local stepRangeText = displayStep.reqMaxSkill and string.format("Milestone %d", displayStep.min) or string.format("Step %d-%d", displayStep.min, displayStep.max)
-        craftingView.stepTitle:SetText(string.format("%s: %s x%d   |cff888888(%s)|r", stepRangeText, displayStep.name, displayStep.qty, GetFactionSource(displayStep.source)))
+        craftingView.stepTitle:SetText(string.format("%s: |cffe6c052%s|r x%d   |cff888888(%s)|r", stepRangeText, displayStep.name, displayStep.qty, GetFactionSource(displayStep.source)))
         local matParts = {}
-        for _, m in ipairs(displayStep.mats) do
+        for _, m in ipairs(displayStep.mats or {}) do
             local have = SafeGetItemCount(m.id)
-            table.insert(matParts, string.format("%s%s %d/%d|r", have >= m.qty and "|cff44dd66" or "|cffffffff", m.name, have, m.qty))
+            local mIcon = ns.UI.FormatInlineIcon and ns.UI:FormatInlineIcon(SafeGetItemIcon(m.id), 14) or ""
+            table.insert(matParts, string.format("%s %s%s %d/%d|r", mIcon, have >= m.qty and "|cff44dd66" or "|cffffffff", m.name, have, m.qty))
         end
-        craftingView.matsText:SetText("Materials: " .. table.concat(matParts, "   •   "))
+        craftingView.matsText:SetText(#matParts > 0 and ("Materials:  " .. table.concat(matParts, "   •   ")) or "Materials:  |cff888888None (Quest / Milestone)|r")
+        craftingView.shopBtn:SetShown(displayStep.mats and #displayStep.mats > 0)
         craftingView.shopBtn:SetScript("OnClick", function()
-            if not ns.TrackItem then return end
-            for _, m in ipairs(displayStep.mats) do ns:TrackItem(m.id, m.qty, displayStep.name) end
+            if ns.TrackItemsBatch then
+                ns:TrackItemsBatch(displayStep.mats, displayStep.name)
+            elseif ns.TrackItem then
+                for _, m in ipairs(displayStep.mats or {}) do ns:TrackItem(m.id, m.qty, displayStep.name) end
+            end
         end)
-        craftingView.shopBtn:Show()
     end
 
     for _, r in ipairs(craftStepRows) do r:Hide() end
@@ -854,18 +926,40 @@ local function RefreshCraftingView()
     for i, step in ipairs(steps) do
         local row = craftStepRows[i]
         if not row then
-            row = CreateFrame("Button", nil, craftingView.scrollChild, "SecureActionButtonTemplate,BackdropTemplate")
-            row:SetSize(830, 34); row:RegisterForClicks("LeftButtonUp", "RightButtonUp"); row:SetAttribute("useOnKeyDown", false)
+            -- Normal Button frame so scrolling/filtering/selecting steps is 100% combat-safe
+            row = CreateFrame("Button", nil, craftingView.scrollChild, BackdropTemplateMixin and "BackdropTemplate")
+            row:SetSize(830, 36)
+            ns.UI:ApplyBackdrop(row, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
             craftStepRows[i] = row
-            row.range = row:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); row.range:SetPoint("LEFT", 10, 0); row.range:SetWidth(65); row.range:SetJustifyH("LEFT")
-            row.title = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); row.title:SetPoint("LEFT", 80, 0); row.title:SetWidth(350); row.title:SetJustifyH("LEFT")
-            row.source = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); row.source:SetPoint("RIGHT", -10, 0)
+            row.iconHolder = ns.UI:CreateFramedIcon(row, 26)
+            row.iconHolder:SetPoint("LEFT", 8, 0)
+            row.range = row:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); row.range:SetPoint("LEFT", row.iconHolder, "RIGHT", 8, 0); row.range:SetWidth(65); row.range:SetJustifyH("LEFT")
+            row.title = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); row.title:SetPoint("LEFT", row.range, "RIGHT", 6, 0); row.title:SetWidth(335); row.title:SetJustifyH("LEFT"); row.title:SetWordWrap(false)
+            row.source = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); row.source:SetPoint("LEFT", row.title, "RIGHT", 8, 0); row.source:SetPoint("RIGHT", -10, 0); row.source:SetJustifyH("RIGHT"); row.source:SetWordWrap(false)
+            row:SetScript("OnClick", function(self)
+                if self._stepIdx then selectedStepIndex = self._stepIdx; RefreshCraftingView() end
+            end)
+            row:SetScript("OnEnter", function(self)
+                local st = self._step
+                if not st then return end
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:SetText(st.name .. " x" .. st.qty, 1, 0.85, 0.35)
+                GameTooltip:AddLine("Source: " .. GetFactionSource(st.source), 0.7, 0.85, 1.0)
+                for _, m in ipairs(st.mats or {}) do
+                    local mIc = ns.UI.FormatInlineIcon and ns.UI:FormatInlineIcon(SafeGetItemIcon(m.id), 14) or ""
+                    GameTooltip:AddLine(string.format("  %s %s x%d (Have %d)", mIc, m.name, m.qty, SafeGetItemCount(m.id)), 0.9, 0.9, 0.9)
+                end
+                GameTooltip:AddLine(" ")
+                GameTooltip:AddLine("Click: Select step & materials", 0.8, 0.8, 0.8)
+                GameTooltip:Show()
+            end)
+            row:SetScript("OnLeave", function() GameTooltip:Hide() end)
         end
 
-        if not (InCombatLockdown and InCombatLockdown()) then
-            if knowsProf then row:SetAttribute("type2", "spell"); row:SetAttribute("spell2", selectedCraftProf)
-            else row:SetAttribute("type2", nil); row:SetAttribute("spell2", nil) end
-        end
+        row._stepIdx = i
+        row._step = step
+        local firstMatID = step.mats and step.mats[1] and step.mats[1].id
+        row.iconHolder.tex:SetTexture(firstMatID and SafeGetItemIcon(firstMatID) or (ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[selectedCraftProf]) or 134400)
 
         local isSelected = (i == selectedStepIndex)
         local isDone, isCurrent
@@ -874,9 +968,9 @@ local function RefreshCraftingView()
             isCurrent = (pInfo ~= nil and curSkill >= step.min and curMax < step.reqMaxSkill) or (i == activeIdx)
         else
             isDone = (pInfo ~= nil and curSkill >= step.max)
-            isCurrent = (pInfo ~= nil and curSkill >= step.min and curSkill < step.max) or (i == activeIdx)
+            isCurrent = (i == activeIdx) or (pInfo ~= nil and curSkill >= step.min and curSkill < step.max)
         end
-        ns.UI:ApplyBackdrop(row, isSelected and ns.UI.COLORS.active or ns.UI.COLORS.card, isSelected and ns.UI.COLORS.gold or ns.UI.COLORS.borderSoft, 8)
+        ns.UI:SetBackdropColors(row, isSelected and ns.UI.COLORS.active or ns.UI.COLORS.card, isSelected and ns.UI.COLORS.gold or ns.UI.COLORS.borderSoft)
 
         local tag = isDone and "|cff44dd66" or (isCurrent and "|cffffd700" or "|cffcccccc")
         if step.reqMaxSkill then
@@ -887,28 +981,8 @@ local function RefreshCraftingView()
         row.title:SetText(string.format("%s  x%d%s", step.name, step.qty, isCurrent and "  |cffffd700[NOW]|r" or ""))
         row.source:SetText(GetFactionSource(step.source))
 
-        row:SetScript("PostClick", function(_, button)
-            if button == "RightButton" then
-                if not knowsProf then ns:Print("You haven't learned " .. selectedCraftProf .. " on this character.")
-                elseif InCombatLockdown and InCombatLockdown() then ns:Print("Cannot open profession window during combat.") end
-                return
-            end
-            selectedStepIndex = i; RefreshCraftingView()
-        end)
-        row:SetScript("OnEnter", function(self)
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:SetText(step.name .. " x" .. step.qty, 1, 0.85, 0.35)
-            GameTooltip:AddLine("Source: " .. GetFactionSource(step.source), 0.7, 0.85, 1.0)
-            for _, m in ipairs(step.mats) do GameTooltip:AddLine(string.format("  %s x%d (Have %d)", m.name, m.qty, SafeGetItemCount(m.id)), 0.9, 0.9, 0.9) end
-            GameTooltip:AddLine(" ")
-            GameTooltip:AddLine("Left-Click: Select step & materials", 0.8, 0.8, 0.8)
-            GameTooltip:AddLine(knowsProf and ("Right-Click: Open " .. selectedCraftProf .. " window") or ("Right-Click: (" .. selectedCraftProf .. " not learned)"), knowsProf and 0.3 or 0.6, knowsProf and 0.9 or 0.6, knowsProf and 0.4 or 0.6)
-            GameTooltip:Show()
-        end)
-        row:SetScript("OnLeave", function() GameTooltip:Hide() end)
-
         row:ClearAllPoints(); row:SetPoint("TOPLEFT", 0, -y)
-        y = y + 38; row:Show()
+        y = y + 40; row:Show()
     end
     craftingView.scrollChild:SetHeight(math.max(y, 1))
 end
@@ -934,7 +1008,8 @@ local function RefreshGatheringView()
     local pInfo = mySkillMap[selectedGatherProf]
     local curSkill = pInfo and pInfo.skill or 0
     local curMax = pInfo and pInfo.maxSkill or 300
-    gatheringView.headerTitle:SetText(string.format("%s   |cffaaaaaa(%d / %d)|r", selectedGatherProf, curSkill, curMax))
+    local profIconStr = ns.UI.FormatInlineIcon and ns.UI:FormatInlineIcon((ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[selectedGatherProf]) or 134400, 16) or ""
+    gatheringView.headerTitle:SetText(string.format("%s %s   |cffaaaaaa(%d / %d)|r", profIconStr, selectedGatherProf, curSkill, curMax))
 
     local steps = GATHERING_GUIDES[selectedGatherProf] or {}
     local activeStep, activeIdx = FindActiveStep(steps, curSkill, curMax)
@@ -942,20 +1017,30 @@ local function RefreshGatheringView()
     local displayStep = steps[selectedGatherIndex] or activeStep
 
     if displayStep then
-        gatheringView.bannerText:SetText(string.format("Step %d-%d: |cffe6c052%s|r\nZones: %s\nTip: %s", displayStep.min, displayStep.max, displayStep.name, GetStepZones(displayStep), GetStepTip(displayStep)))
+        gatheringView._displayStepZones = GetStepZones(displayStep)
+        local prefix = displayStep.reqMaxSkill and string.format("Milestone %d", displayStep.min) or string.format("Step %d-%d", displayStep.min, displayStep.max)
+        gatheringView.bannerText:SetText(string.format("%s: |cffe6c052%s|r\nZones: %s\nTip: %s", prefix, displayStep.name, gatheringView._displayStepZones, GetStepTip(displayStep)))
     end
 
+    local iconList = GATHER_STEP_ICONS[selectedGatherProf] or {}
     for _, r in ipairs(gatherStepRows) do r:Hide() end
     local y = 0
     for i, step in ipairs(steps) do
         local row = gatherStepRows[i]
         if not row then
             row = CreateFrame("Button", nil, gatheringView.scrollChild, BackdropTemplateMixin and "BackdropTemplate")
-            row:SetSize(830, 44); gatherStepRows[i] = row
-            row.range = row:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); row.range:SetPoint("TOPLEFT", 10, -8)
-            row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); row.name:SetPoint("LEFT", row.range, "RIGHT", 12, 0)
-            row.zones = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); row.zones:SetPoint("TOPLEFT", row.range, "BOTTOMLEFT", 0, -4)
+            row:SetSize(830, 46)
+            ns.UI:ApplyBackdrop(row, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
+            gatherStepRows[i] = row
+            row.iconHolder = ns.UI:CreateFramedIcon(row, 30)
+            row.iconHolder:SetPoint("LEFT", 10, 0)
+            row.range = row:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); row.range:SetPoint("TOPLEFT", row.iconHolder, "TOPRIGHT", 10, -1)
+            row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); row.name:SetPoint("LEFT", row.range, "RIGHT", 12, 0); row.name:SetPoint("RIGHT", -12, 0); row.name:SetJustifyH("LEFT"); row.name:SetWordWrap(false)
+            row.zones = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); row.zones:SetPoint("TOPLEFT", row.range, "BOTTOMLEFT", 0, -4); row.zones:SetWidth(760); row.zones:SetJustifyH("LEFT"); row.zones:SetWordWrap(false)
         end
+        local stepItemID = iconList[i] or iconList[#iconList]
+        row.iconHolder.tex:SetTexture(stepItemID and SafeGetItemIcon(stepItemID) or (ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[selectedGatherProf]) or 134400)
+
         local isSelected = (i == selectedGatherIndex)
         local isDone, isCurrent
         if step.reqMaxSkill then
@@ -976,7 +1061,7 @@ local function RefreshGatheringView()
         row.zones:SetText("Zones: " .. GetStepZones(step))
         row:SetScript("OnClick", function() selectedGatherIndex = i; RefreshGatheringView() end)
         row:ClearAllPoints(); row:SetPoint("TOPLEFT", 0, -y)
-        y = y + 48; row:Show()
+        y = y + 50; row:Show()
     end
     gatheringView.scrollChild:SetHeight(math.max(y, 1))
     if gatheringView.UpdateFarmButton then gatheringView.UpdateFarmButton() end
@@ -992,8 +1077,9 @@ local function RefreshLockpickingView()
     local lp = GetLockpickingInfo()
     local curSkill, curMax = lp.skill, lp.maxSkill
 
+    local lpIconStr = ns.UI.FormatInlineIcon and ns.UI:FormatInlineIcon("Interface\\Icons\\Spell_Nature_MoonKey", 16) or ""
     local statusTag = lp.knows and string.format("|cffaaaaaa(%d / %d)|r", curSkill, curMax) or "|cff888888(Not learned - Rogue skill)|r"
-    lockpickingView.headerTitle:SetText(string.format("Lockpicking   %s   •   |cffe6c052Max Skill = 5x Character Level|r", statusTag))
+    lockpickingView.headerTitle:SetText(string.format("%s Lockpicking   %s   •   |cffe6c052Max Skill = 5x Character Level|r", lpIconStr, statusTag))
     lockpickingView.capText:SetText("Level Caps:   Lv 20 = |cffffffff100|r   •   Lv 30 = |cffffffff150|r   •   Lv 45 = |cffffffff225|r   •   Lv 60 = |cffffffff300|r")
 
     local activeStep, activeIdx = FindActiveStep(LOCKPICKING_GUIDE, curSkill, curMax)
@@ -1016,12 +1102,17 @@ local function RefreshLockpickingView()
         local row = lockpickStepRows[i]
         if not row then
             row = CreateFrame("Button", nil, lockpickingView.scrollChild, BackdropTemplateMixin and "BackdropTemplate")
-            row:SetSize(830, 50); lockpickStepRows[i] = row
-            row.range = row:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); row.range:SetPoint("TOPLEFT", 10, -8)
+            row:SetSize(830, 52); lockpickStepRows[i] = row
+            row.iconHolder = ns.UI:CreateFramedIcon(row, 32)
+            row.iconHolder:SetPoint("LEFT", 10, 0)
+            row.range = row:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); row.range:SetPoint("TOPLEFT", row.iconHolder, "TOPRIGHT", 10, 0)
             row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); row.name:SetPoint("LEFT", row.range, "RIGHT", 12, 0)
             row.lvl = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); row.lvl:SetPoint("TOPRIGHT", -10, -8)
-            row.zones = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); row.zones:SetPoint("TOPLEFT", row.range, "BOTTOMLEFT", 0, -5); row.zones:SetWidth(810); row.zones:SetJustifyH("LEFT")
+            row.zones = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); row.zones:SetPoint("TOPLEFT", row.range, "BOTTOMLEFT", 0, -5); row.zones:SetWidth(765); row.zones:SetJustifyH("LEFT")
         end
+        local boxItemID = LOCKPICK_STEP_ICONS[i]
+        row.iconHolder.tex:SetTexture(boxItemID and SafeGetItemIcon(boxItemID) or "Interface\\Icons\\Spell_Nature_MoonKey")
+
         local isSelected = (i == selectedLockpickIndex)
         local isDone = (lp.knows and curSkill >= step.max)
         local isCurrent = (lp.knows and curSkill >= step.min and curSkill < step.max) or (i == activeIdx)
@@ -1033,22 +1124,54 @@ local function RefreshLockpickingView()
         row.zones:SetText("Location: |cffcccccc" .. GetStepZones(step) .. "|r  —  " .. GetStepTip(step))
         row:SetScript("OnClick", function() selectedLockpickIndex = i; RefreshLockpickingView() end)
         row:ClearAllPoints(); row:SetPoint("TOPLEFT", 0, -y)
-        y = y + 54; row:Show()
+        y = y + 56; row:Show()
     end
     lockpickingView.scrollChild:SetHeight(math.max(y, 1))
-end
+end 
 
 function ns:RegisterAnglerSubTab(builderFn, refreshFn)
     Professions._anglerBuilder = builderFn
     Professions._anglerRefresh = refreshFn
 end
 
+function ns:RegisterLegacyPointsSubTab(builderFn, refreshFn, selectProfFn)
+    Professions._legacyBuilder = builderFn
+    Professions._legacyRefresh = refreshFn
+    Professions._legacySelectProf = selectProfFn
+    if legacyHostView and not Professions._legacyBuilt and builderFn then
+        builderFn(legacyHostView)
+        Professions._legacyBuilt = true
+    end
+end
+
+function ns:OpenLegacyPoints(profName)
+    if not Professions._enabled then
+        ns:Print("Professions module is disabled in Settings.")
+        return
+    end
+    if not ns:IsModuleEnabled("LegacyPoints") then
+        ns:Print("Legacy Points module is disabled in Settings.")
+        return
+    end
+    ns:ShowMainWindow("Professions")
+    if profFrame and profFrame.SelectSubTab then
+        profFrame.SelectSubTab("LEGACY")
+    end
+    if profName and profName ~= "" and Professions._legacySelectProf then
+        Professions._legacySelectProf(profName)
+    end
+end
+
 function ns:OpenProfessionGuide(profName, isGather)
+    if not Professions._enabled then
+        ns:Print("Professions module is disabled in Settings.")
+        return
+    end
     ns:ShowMainWindow("Professions")
     if profName == "Lockpicking" then
         if profFrame and profFrame.SelectSubTab then profFrame.SelectSubTab("LOCKPICKING") end
     elseif isGather then
-        selectedGatherProf = profName
+        selectedGatherProf = profName; selectedGatherIndex = nil
         if profFrame and profFrame.SelectSubTab then profFrame.SelectSubTab("GATHERING") end
     else
         selectedCraftProf = profName; selectedStepIndex = nil
@@ -1056,24 +1179,38 @@ function ns:OpenProfessionGuide(profName, isGather)
     end
 end
 
+local SUB_HINTS = {
+    CRAFTING    = "Click a step to view mats  •  Use 'Legacy Point Shortcut' to price 150 / 225 / 300",
+    GATHERING   = "Click a bracket to inspect zones  •  Use Open Map or Start Farming",
+    LEGACY      = "Compare net gold cost to reach 150, 225, or 300 Legacy Points on your realm",
+    LOCKPICKING = "Max Lockpicking skill is 5x your character level",
+    ANGLER      = "Equip a fishing pole or click Open Fishing Bar to start fishing",
+}
+
 local function BuildProfessionsTab(parent)
     local f = CreateFrame("Frame", nil, parent)
     f:SetAllPoints()
     profFrame = f
 
+    local topHint
     local subBtns = {}
     local function SelectSubTab(key)
         activeSubTab = key
         for k, b in pairs(subBtns) do
-            if k == key then ns.UI:ApplyBackdrop(b, ns.UI.COLORS.active, ns.UI.COLORS.gold, 8); b.txt:SetTextColor(1, 0.85, 0.35)
-            else ns.UI:ApplyBackdrop(b, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8); b.txt:SetTextColor(0.8, 0.8, 0.8) end
+            if k == key then ns.UI:SetBackdropColors(b, ns.UI.COLORS.active, ns.UI.COLORS.gold); b.txt:SetTextColor(1, 0.85, 0.35)
+            else ns.UI:SetBackdropColors(b, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft); b.txt:SetTextColor(0.8, 0.8, 0.8) end
         end
+        if topHint then topHint:SetText(SUB_HINTS[key] or "") end
         gatheringView:SetShown(key == "GATHERING")
         craftingView:SetShown(key == "CRAFTING")
+        legacyHostView:SetShown(key == "LEGACY")
         lockpickingView:SetShown(key == "LOCKPICKING")
         anglerHostView:SetShown(key == "ANGLER")
         if key == "GATHERING" then RefreshGatheringView()
         elseif key == "CRAFTING" then RefreshCraftingView()
+        elseif key == "LEGACY" then
+            if Professions._legacyBuilder and not Professions._legacyBuilt then Professions._legacyBuilder(legacyHostView); Professions._legacyBuilt = true end
+            if Professions._legacyRefresh then Professions._legacyRefresh() end
         elseif key == "LOCKPICKING" then RefreshLockpickingView()
         elseif key == "ANGLER" then
             if Professions._anglerBuilder and not Professions._anglerBuilt then Professions._anglerBuilder(anglerHostView); Professions._anglerBuilt = true end
@@ -1084,21 +1221,24 @@ local function BuildProfessionsTab(parent)
 
     local prevSub
     for _, tab in ipairs({
-        { key = "GATHERING", label = "Gathering" },
-        { key = "CRAFTING", label = "Crafting" },
-        { key = "LOCKPICKING", label = "Lockpicking" },
-        { key = "ANGLER", label = "Angler" },
+        { key = "GATHERING",   label = "Gathering",              w = 82 },
+        { key = "CRAFTING",    label = "Crafting",               w = 76 },
+        { key = "LEGACY",      label = "Legacy Point Shortcuts", w = 152 },
+        { key = "LOCKPICKING", label = "Lockpicking",            w = 90 },
+        { key = "ANGLER",      label = "Angler",                 w = 70 },
     }) do
         local b = CreateFrame("Button", nil, f, BackdropTemplateMixin and "BackdropTemplate")
-        b:SetSize(98, 24)
-        if not prevSub then b:SetPoint("TOPLEFT", 14, -12) else b:SetPoint("LEFT", prevSub, "RIGHT", 6, 0) end
+        b:SetSize(tab.w, 24)
+        ns.UI:ApplyBackdrop(b, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
+        if not prevSub then b:SetPoint("TOPLEFT", 14, -12) else b:SetPoint("LEFT", prevSub, "RIGHT", 5, 0) end
         b.txt = b:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); b.txt:SetPoint("CENTER"); b.txt:SetText(tab.label)
         b:SetScript("OnClick", function() SelectSubTab(tab.key) end)
         subBtns[tab.key] = b; prevSub = b
     end
 
-    local topHint = f:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    topHint:SetPoint("TOPRIGHT", -14, -18); topHint:SetText("Click a step to view mats  •  Right-Click to open profession")
+    topHint = f:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    topHint:SetPoint("TOPRIGHT", -14, -18)
+    topHint:SetWidth(370); topHint:SetJustifyH("RIGHT"); topHint:SetWordWrap(false)
 
     -- CRAFTING SUB-VIEW
     craftingView = CreateFrame("Frame", nil, f)
@@ -1110,18 +1250,30 @@ local function BuildProfessionsTab(parent)
     end
 
     local cBanner = CreateFrame("Frame", nil, craftingView, BackdropTemplateMixin and "BackdropTemplate")
-    cBanner:SetPoint("TOPLEFT", 12, -98); cBanner:SetSize(854, 72); ns.UI:ApplyBackdrop(cBanner, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
-    craftingView.headerTitle = cBanner:CreateFontString(nil, "ARTWORK", "GameFontNormal"); craftingView.headerTitle:SetPoint("TOPLEFT", 12, -10)
-    craftingView.stepTitle = cBanner:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); craftingView.stepTitle:SetPoint("TOPLEFT", craftingView.headerTitle, "BOTTOMLEFT", 0, -6); craftingView.stepTitle:SetWidth(710); craftingView.stepTitle:SetJustifyH("LEFT"); craftingView.stepTitle:SetWordWrap(false)
-    craftingView.matsText = cBanner:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); craftingView.matsText:SetPoint("TOPLEFT", craftingView.stepTitle, "BOTTOMLEFT", 0, -6); craftingView.matsText:SetWidth(710); craftingView.matsText:SetJustifyH("LEFT")
+    cBanner:SetPoint("TOPLEFT", 12, -98); cBanner:SetSize(854, 82); ns.UI:ApplyBackdrop(cBanner, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
+    craftingView.headerTitle = cBanner:CreateFontString(nil, "ARTWORK", "GameFontNormal"); craftingView.headerTitle:SetPoint("TOPLEFT", 12, -8)
+    craftingView.stepTitle = cBanner:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); craftingView.stepTitle:SetPoint("TOPLEFT", craftingView.headerTitle, "BOTTOMLEFT", 0, -5); craftingView.stepTitle:SetWidth(600); craftingView.stepTitle:SetJustifyH("LEFT"); craftingView.stepTitle:SetWordWrap(false)
+    craftingView.matsText = cBanner:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); craftingView.matsText:SetPoint("TOPLEFT", craftingView.stepTitle, "BOTTOMLEFT", 0, -5); craftingView.matsText:SetWidth(600); craftingView.matsText:SetJustifyH("LEFT")
 
     craftingView.shopBtn = CreateFrame("Button", nil, cBanner, BackdropTemplateMixin and "BackdropTemplate")
-    craftingView.shopBtn:SetSize(112, 24); craftingView.shopBtn:SetPoint("TOPRIGHT", -12, -10)
+    craftingView.shopBtn:SetSize(110, 22); craftingView.shopBtn:SetPoint("TOPRIGHT", -10, -8)
     ns.UI:ApplyBackdrop(craftingView.shopBtn, { 0.16, 0.25, 0.14, 0.95 }, { 0.35, 0.65, 0.35, 0.95 }, 8)
     local st = craftingView.shopBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); st:SetPoint("CENTER"); st:SetText("Shopping List")
 
+    craftingView.costBtn = CreateFrame("Button", nil, cBanner, BackdropTemplateMixin and "BackdropTemplate")
+    craftingView.costBtn:SetSize(136, 22); craftingView.costBtn:SetPoint("RIGHT", craftingView.shopBtn, "LEFT", -6, 0)
+    ns.UI:ApplyBackdrop(craftingView.costBtn, { 0.26, 0.20, 0.08, 0.95 }, { 0.85, 0.68, 0.25, 0.95 }, 8)
+    local cst = craftingView.costBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); cst:SetPoint("CENTER"); cst:SetText("Legacy Point Shortcut")
+
+    craftingView.openProfBtn = CreateFrame("Button", nil, cBanner, "SecureActionButtonTemplate,BackdropTemplate")
+    craftingView.openProfBtn:SetSize(110, 22); craftingView.openProfBtn:SetPoint("TOPRIGHT", craftingView.shopBtn, "BOTTOMRIGHT", 0, -6)
+    craftingView.openProfBtn:RegisterForClicks("LeftButtonUp")
+    craftingView.openProfBtn:SetAttribute("useOnKeyDown", false)
+    ns.UI:ApplyBackdrop(craftingView.openProfBtn, { 0.14, 0.22, 0.32, 0.95 }, { 0.35, 0.60, 0.92, 0.95 }, 8)
+    craftingView.openProfBtn.txt = craftingView.openProfBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); craftingView.openProfBtn.txt:SetPoint("CENTER"); craftingView.openProfBtn.txt:SetText("Open Prof")
+
     local cScroll = CreateFrame("ScrollFrame", nil, craftingView, "UIPanelScrollFrameTemplate")
-    cScroll:SetPoint("TOPLEFT", 12, -178); cScroll:SetPoint("BOTTOMRIGHT", -30, 12)
+    cScroll:SetPoint("TOPLEFT", 12, -186); cScroll:SetPoint("BOTTOMRIGHT", -30, 12)
     craftingView.scrollChild = CreateFrame("Frame", nil, cScroll); craftingView.scrollChild:SetSize(830, 1); cScroll:SetScrollChild(craftingView.scrollChild)
 
     -- GATHERING SUB-VIEW
@@ -1140,6 +1292,7 @@ local function BuildProfessionsTab(parent)
 
     local farmBtn = CreateFrame("Button", nil, gBanner, BackdropTemplateMixin and "BackdropTemplate")
     farmBtn:SetSize(112, 22); farmBtn:SetPoint("TOPRIGHT", -10, -10)
+    ns.UI:ApplyBackdrop(farmBtn, { 0.16, 0.25, 0.14, 0.95 }, { 0.35, 0.65, 0.35, 0.95 }, 8)
     farmBtn.txt = farmBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); farmBtn.txt:SetPoint("CENTER")
     farmBtn:SetScript("OnClick", function()
         if farming.active then farming.elapsedBeforePause = GetFarmElapsed(); farming.active = false; RefreshFarmingWindow()
@@ -1147,8 +1300,8 @@ local function BuildProfessionsTab(parent)
         gatheringView.UpdateFarmButton()
     end)
     gatheringView.UpdateFarmButton = function()
-        if farming.active then ns.UI:ApplyBackdrop(farmBtn, { 0.35, 0.14, 0.12, 0.95 }, { 0.85, 0.35, 0.30, 0.95 }, 8); farmBtn.txt:SetText("Stop Farming")
-        else ns.UI:ApplyBackdrop(farmBtn, { 0.16, 0.25, 0.14, 0.95 }, { 0.35, 0.65, 0.35, 0.95 }, 8); farmBtn.txt:SetText("Start Farming") end
+        if farming.active then ns.UI:SetBackdropColors(farmBtn, { 0.35, 0.14, 0.12, 0.95 }, { 0.85, 0.35, 0.30, 0.95 }); farmBtn.txt:SetText("Stop Farming")
+        else ns.UI:SetBackdropColors(farmBtn, { 0.16, 0.25, 0.14, 0.95 }, { 0.35, 0.65, 0.35, 0.95 }); farmBtn.txt:SetText("Start Farming") end
     end
     gatheringView.UpdateFarmButton()
 
@@ -1163,6 +1316,8 @@ local function BuildProfessionsTab(parent)
         ["Thousand Needles"] = 1441, ["Stonetalon"] = 1442, ["Desolace"] = 1443, ["Feralas"] = 1444,
         ["Dustwallow"] = 1445, ["Tanaris"] = 1446, ["Azshara"] = 1447, ["Felwood"] = 1448,
         ["Un'Goro"] = 1449, ["Moonglade"] = 1450, ["Silithus"] = 1451, ["Winterspring"] = 1452,
+        ["Orgrimmar"] = 1454, ["Ironforge"] = 1455, ["Thunder Bluff"] = 1456, ["Darnassus"] = 1457,
+        ["Undercity"] = 1458, ["Stormwind"] = 1453,
     }
     local function OpenFirstMatchingZoneMap(txt)
         local targetID, bestPos = nil, math.huge
@@ -1173,18 +1328,26 @@ local function BuildProfessionsTab(parent)
                 targetID = id
             end
         end
-        if ToggleWorldMap then ToggleWorldMap() end
+        if ToggleWorldMap and not (WorldMapFrame and WorldMapFrame:IsShown()) then
+            ToggleWorldMap()
+        end
         if targetID and WorldMapFrame and WorldMapFrame.SetMapID then pcall(WorldMapFrame.SetMapID, WorldMapFrame, targetID) end
     end
 
     local mapBtn = CreateFrame("Button", nil, gBanner, BackdropTemplateMixin and "BackdropTemplate")
     mapBtn:SetSize(86, 22); mapBtn:SetPoint("RIGHT", farmBtn, "LEFT", -6, 0); ns.UI:ApplyBackdrop(mapBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
     local mbt = mapBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); mbt:SetPoint("CENTER"); mbt:SetText("Open Map")
-    mapBtn:SetScript("OnClick", function() OpenFirstMatchingZoneMap(gatheringView.bannerText:GetText() or "") end)
+    mapBtn:SetScript("OnClick", function() OpenFirstMatchingZoneMap(gatheringView._displayStepZones or gatheringView.bannerText:GetText() or "") end)
 
     local gScroll = CreateFrame("ScrollFrame", nil, gatheringView, "UIPanelScrollFrameTemplate")
     gScroll:SetPoint("TOPLEFT", 12, -136); gScroll:SetPoint("BOTTOMRIGHT", -30, 12)
     gatheringView.scrollChild = CreateFrame("Frame", nil, gScroll); gatheringView.scrollChild:SetSize(830, 1); gScroll:SetScrollChild(gatheringView.scrollChild)
+
+    -- LEGACY POINTS HOST SUB-VIEW
+    legacyHostView = CreateFrame("Frame", nil, f)
+    legacyHostView:SetPoint("TOPLEFT", 0, -40); legacyHostView:SetPoint("BOTTOMRIGHT", 0, 0)
+    local lpPH = legacyHostView:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); lpPH:SetPoint("TOPLEFT", 16, -16)
+    lpPH:SetText("Legacy Points Cost Calculator will appear here once Modules\\LegacyPoints.lua is enabled."); lpPH:SetTextColor(0.7, 0.7, 0.7)
 
     -- LOCKPICKING SUB-VIEW
     lockpickingView = CreateFrame("Frame", nil, f)
@@ -1218,29 +1381,102 @@ end
 local function BuildSuggestionsTab(parent)
     local f = CreateFrame("Frame", nil, parent)
     f:SetAllPoints()
-    local title = f:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge"); title:SetPoint("TOPLEFT", 16, -16); title:SetText("Suggestions")
-    local sub = f:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4); sub:SetText("What you should work on right now across all your learned professions."); sub:SetTextColor(0.7, 0.7, 0.7)
+
+    local title = f:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    title:SetPoint("TOPLEFT", 16, -14)
+    title:SetText("Suggestions & Next Steps")
+
+    local sub = f:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    sub:SetPoint("LEFT", title, "RIGHT", 14, 0)
+    sub:SetText("What you should work on right now across your professions, secondaries & Lockpicking.")
+    sub:SetTextColor(0.7, 0.7, 0.7)
+
+    local scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", 12, -44)
+    scroll:SetPoint("BOTTOMRIGHT", -30, 12)
+    local scrollChild = CreateFrame("Frame", nil, scroll)
+    scrollChild:SetSize(830, 1)
+    scroll:SetScrollChild(scrollChild)
 
     local function RefreshSuggestions()
         local list = ns:GetNextStepSuggestions()
         for _, r in ipairs(suggRows) do r:Hide() end
+        local y = 0
         for i, item in ipairs(list) do
             local row = suggRows[i]
             if not row then
-                row = CreateFrame("Button", nil, f, BackdropTemplateMixin and "BackdropTemplate")
-                row:SetSize(668, 52); suggRows[i] = row
-                row.icon = row:CreateTexture(nil, "ARTWORK"); row.icon:SetSize(28, 28); row.icon:SetPoint("LEFT", 12, 0); row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-                row.title = row:CreateFontString(nil, "ARTWORK", "GameFontNormal"); row.title:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 10, -2)
-                row.detail = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); row.detail:SetPoint("TOPLEFT", row.title, "BOTTOMLEFT", 0, -4)
-                row.openTxt = row:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); row.openTxt:SetPoint("RIGHT", -14, 0); row.openTxt:SetText("OPEN >")
+                row = CreateFrame("Button", nil, scrollChild, BackdropTemplateMixin and "BackdropTemplate")
+                row:SetSize(830, 64)
+                suggRows[i] = row
+                row.icon = row:CreateTexture(nil, "ARTWORK")
+                row.icon:SetSize(32, 32)
+                row.icon:SetPoint("LEFT", 12, 0)
+                row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+                row.title = row:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+                row.title:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 12, 4)
+                row.title:SetWidth(640)
+                row.title:SetJustifyH("LEFT")
+
+                row.detail = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+                row.detail:SetPoint("TOPLEFT", row.title, "BOTTOMLEFT", 0, -4)
+                row.detail:SetWidth(640)
+                row.detail:SetJustifyH("LEFT")
+
+                row.extra = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+                row.extra:SetPoint("TOPLEFT", row.detail, "BOTTOMLEFT", 0, -4)
+                row.extra:SetWidth(640)
+                row.extra:SetJustifyH("LEFT")
+
+                row.shopBtn = CreateFrame("Button", nil, row, BackdropTemplateMixin and "BackdropTemplate")
+                row.shopBtn:SetSize(106, 22)
+                row.shopBtn:SetPoint("TOPRIGHT", -12, -10)
+                ns.UI:ApplyBackdrop(row.shopBtn, { 0.16, 0.25, 0.14, 0.95 }, { 0.35, 0.65, 0.35, 0.95 }, 6)
+                local st = row.shopBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+                st:SetPoint("CENTER")
+                st:SetText("Shopping List")
+
+                row.openTxt = row:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+                row.openTxt:SetPoint("BOTTOMRIGHT", -14, 10)
+                row.openTxt:SetText("OPEN GUIDE >")
             end
-            ns.UI:ApplyBackdrop(row, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
+
+            ns.UI:ApplyBackdrop(row, ns.UI.COLORS.card, item.unlearned and ns.UI.COLORS.borderSoft or ns.UI.COLORS.border, 8)
             row.icon:SetTexture(item.icon or 134400)
             row.title:SetText(item.title)
             row.detail:SetText(item.detail)
-            row:SetScript("OnClick", function() ns:OpenProfessionGuide(item.profName, item.isGather) end)
-            row:ClearAllPoints(); row:SetPoint("TOPLEFT", 16, -64 - (i - 1) * 58); row:Show()
+
+            if item.mats and #item.mats > 0 then
+                local matParts = {}
+                for _, m in ipairs(item.mats) do
+                    local have = SafeGetItemCount(m.id)
+                    table.insert(matParts, string.format("%s%s %d/%d|r", have >= m.qty and "|cff44dd66" or "|cffffffff", m.name, have, m.qty))
+                end
+                row.extra:SetText("Materials: " .. table.concat(matParts, "   •   "))
+                row.shopBtn:Show()
+                row.shopBtn:SetScript("OnClick", function()
+                    if not ns.TrackItem then return end
+                    for _, m in ipairs(item.mats) do
+                        ns:TrackItem(m.id, m.qty, item.stepName or item.profName)
+                    end
+                end)
+            elseif item.tip and item.tip ~= "" then
+                row.extra:SetText("Tip: " .. item.tip)
+                row.shopBtn:Hide()
+            else
+                row.extra:SetText("Click to view trainer locations & step-by-step guide.")
+                row.shopBtn:Hide()
+            end
+
+            row:SetScript("OnClick", function()
+                ns:OpenProfessionGuide(item.profName, item.isGather)
+            end)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, -y)
+            y = y + 70
+            row:Show()
         end
+        scrollChild:SetHeight(math.max(y, 1))
     end
 
     f:SetScript("OnShow", RefreshSuggestions)
@@ -1250,6 +1486,19 @@ end
 
 local lootFrame = CreateFrame("Frame")
 lootFrame:SetScript("OnEvent", function(_, event, msg)
+    if not Professions._enabled then return end
+    if event == "BAG_UPDATE_DELAYED" or event == "SKILL_LINES_CHANGED" then
+        if profFrame and profFrame:IsShown() then
+            if activeSubTab == "CRAFTING" then RefreshCraftingView()
+            elseif activeSubTab == "GATHERING" then RefreshGatheringView()
+            elseif activeSubTab == "LOCKPICKING" then RefreshLockpickingView()
+            elseif activeSubTab == "LEGACY" and Professions._legacyRefresh then Professions._legacyRefresh() end
+        end
+        if Professions._refreshSuggestions and ns.mainFrame and ns.mainFrame:IsShown() and ns.activeTab == "Suggestions" then
+            Professions._refreshSuggestions()
+        end
+        return
+    end
     if event ~= "CHAT_MSG_LOOT" or not farming.active then return end
     if issecretvalue and issecretvalue(msg) then return end
     if not msg or not msg:find("You receive", 1, true) then return end
@@ -1259,12 +1508,15 @@ lootFrame:SetScript("OnEvent", function(_, event, msg)
     local itemID = tonumber(link:match("item:(%d+)"))
     if not itemID then return end
 
-    local qty = tonumber(msg:match("x(%d+)")) or 1
-    local name, _, _, _, _, _, _, _, _, tex = C_Item.GetItemInfo(itemID)
+    local qty = tonumber(msg:match("|h|rx(%d+)") or msg:match("x(%d+)%.?$")) or 1
+    local name, _, _, _, _, _, _, _, _, tex = ns:SafeGetItemInfo(itemID)
     local unitPrice = GetAuctionOrVendorPrice(itemID, link)
 
     if not farming.items[itemID] then
         farming.items[itemID] = { itemID = itemID, name = name or ("Item #" .. itemID), link = link, icon = tex or SafeGetItemIcon(itemID), count = 0, unitPrice = unitPrice }
+    else
+        if name then farming.items[itemID].name = name end
+        if unitPrice > 0 and farming.items[itemID].unitPrice == 0 then farming.items[itemID].unitPrice = unitPrice end
     end
     farming.items[itemID].count = farming.items[itemID].count + qty
     farming.totalItems = farming.totalItems + qty
@@ -1274,6 +1526,8 @@ end)
 
 function Professions:OnEnable()
     lootFrame:RegisterEvent("CHAT_MSG_LOOT")
+    lootFrame:RegisterEvent("BAG_UPDATE_DELAYED")
+    lootFrame:RegisterEvent("SKILL_LINES_CHANGED")
     ns:RegisterTab("Professions", BuildProfessionsTab, function()
         if profFrame and profFrame.SelectSubTab then profFrame.SelectSubTab(activeSubTab) end
     end)
@@ -1284,4 +1538,9 @@ end
 
 function Professions:OnDisable()
     lootFrame:UnregisterAllEvents()
+    if farming.active then
+        farming.elapsedBeforePause = GetFarmElapsed()
+        farming.active = false
+    end
+    if farmFrame then farmFrame:Hide() end
 end

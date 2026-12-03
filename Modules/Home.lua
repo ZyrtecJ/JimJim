@@ -42,6 +42,9 @@ end
 
 local function GetBagCounts()
     local free, total, waylaidCount = 0, 0, 0
+    if not (C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerNumFreeSlots) then
+        return free, total, waylaidCount
+    end
     local maxBags = NUM_BAG_SLOTS or 4
     for bag = 0, maxBags do
         local slots = C_Container.GetContainerNumSlots(bag) or 0
@@ -51,8 +54,8 @@ local function GetBagCounts()
             free = free + bagFree
             for slot = 1, slots do
                 local info = C_Container.GetContainerItemInfo(bag, slot)
-                if info and info.itemID and C_Item and C_Item.GetItemInfo then
-                    local name = C_Item.GetItemInfo(info.itemID)
+                if info and info.itemID then
+                    local name = info.itemName or ns:SafeGetItemInfo(info.itemID)
                     if name then
                         local ln = string.lower(name)
                         if ln:find("waylaid", 1, true) or ln:find("supply crate", 1, true) or ln:find("sealed crate", 1, true) then
@@ -67,50 +70,22 @@ local function GetBagCounts()
 end
 
 local function GetFavorAndSupplyRep()
-    local favor = 0
-    if C_CurrencyInfo and C_CurrencyInfo.GetCurrencyListSize and C_CurrencyInfo.GetCurrencyListInfo then
-        local okSize, size = pcall(C_CurrencyInfo.GetCurrencyListSize)
-        if okSize and size then
-            for i = 1, size do
-                local okInfo, info = pcall(C_CurrencyInfo.GetCurrencyListInfo, i)
-                if okInfo and info and info.name and string.lower(info.name):find("favor", 1, true) then
-                    favor = info.quantity or 0
-                    break
-                end
-            end
-        end
-    end
-
-    local isHorde = (UnitFactionGroup and UnitFactionGroup("player")) == "Horde"
-    local targetName = isHorde and "durotar supply" or "azeroth commerce"
-    local standingLabel = "Neutral"
-    local cur, max = 0, 3000
-
-    if C_Reputation and C_Reputation.GetNumFactions and C_Reputation.GetFactionDataByIndex then
-        local okN, n = pcall(C_Reputation.GetNumFactions)
-        if okN and n then
-            for i = 1, n do
-                local okD, data = pcall(C_Reputation.GetFactionDataByIndex, i)
-                if okD and data and data.name and string.lower(data.name):find(targetName, 1, true) then
-                    standingLabel = _G["FACTION_STANDING_LABEL" .. (data.reaction or 4)] or "Neutral"
-                    cur = (data.currentStanding or 0) - (data.currentReactionThreshold or 0)
-                    max = math.max(1, (data.nextReactionThreshold or 3000) - (data.currentReactionThreshold or 0))
-                    break
-                end
-            end
-        end
-    end
-    return favor, standingLabel, cur, max
+    local favor = ns:GetMerchantsFavorCount()
+    local _, standingLabel, cur, max, _, isExalted = ns:GetSupplyReputation()
+    return favor, standingLabel, cur, max, isExalted
 end
 
-local function GetCampBenefitStatus()
-    if C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
+function ns:GetCampBenefitStatus()
+    if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
         for i = 1, 40 do
-            local aura = C_UnitAuras.GetAuraDataByIndex and C_UnitAuras.GetAuraDataByIndex("player", i, "HELPFUL")
+            local aura = C_UnitAuras.GetAuraDataByIndex("player", i, "HELPFUL")
             if not aura then break end
             if aura.name and string.lower(aura.name):find("camp benefit", 1, true) then
-                local rem = (aura.expirationTime and aura.expirationTime > GetTime()) and math.ceil((aura.expirationTime - GetTime()) / 60) or 60
-                return "|cff44dd66Camp Benefits Active (" .. rem .. "m)|r"
+                if aura.expirationTime and aura.expirationTime > GetTime() then
+                    local rem = math.ceil((aura.expirationTime - GetTime()) / 60)
+                    return "|cff44dd66Camp Benefits Active (" .. rem .. "m)|r"
+                end
+                return "|cff44dd66Camp Benefits Active|r"
             end
         end
     elseif UnitBuff then
@@ -118,28 +93,44 @@ local function GetCampBenefitStatus()
             local name, _, _, _, _, expTime = UnitBuff("player", i)
             if not name then break end
             if string.lower(name):find("camp benefit", 1, true) then
-                local rem = (expTime and expTime > GetTime()) and math.ceil((expTime - GetTime()) / 60) or 60
-                return "|cff44dd66Camp Benefits Active (" .. rem .. "m)|r"
+                if expTime and expTime > GetTime() then
+                    local rem = math.ceil((expTime - GetTime()) / 60)
+                    return "|cff44dd66Camp Benefits Active (" .. rem .. "m)|r"
+                end
+                return "|cff44dd66Camp Benefits Active|r"
             end
         end
     end
     return "|cff888888No Camp Benefits (/sit near a campfire)|r"
 end
 
-local function CreateStatCard(parent, titleText, width, height)
+local function CreateStatCard(parent, titleText, iconPath, width, height)
     local card = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate")
     card:SetSize(width, height)
     ns.UI:ApplyBackdrop(card, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 10)
 
+    card.iconHolder = ns.UI:CreateFramedIcon(card, 28)
+    card.iconHolder:SetPoint("TOPLEFT", 10, -10)
+    card.iconHolder.tex:SetTexture(iconPath or 134400)
+
     card.label = card:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    card.label:SetPoint("TOPLEFT", 10, -8)
+    card.label:SetPoint("TOPLEFT", card.iconHolder, "TOPRIGHT", 8, 1)
+    card.label:SetWidth(width - 54)
+    card.label:SetJustifyH("LEFT")
+    card.label:SetWordWrap(false)
     card.label:SetText(string.upper(titleText))
 
     card.value = card:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    card.value:SetPoint("TOPLEFT", card.label, "BOTTOMLEFT", 0, -4)
+    card.value:SetPoint("TOPLEFT", card.label, "BOTTOMLEFT", 0, -3)
+    card.value:SetWidth(width - 54)
+    card.value:SetJustifyH("LEFT")
+    card.value:SetWordWrap(false)
 
     card.sub = card:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
     card.sub:SetPoint("BOTTOMLEFT", 10, 6)
+    card.sub:SetWidth(width - 20)
+    card.sub:SetJustifyH("LEFT")
+    card.sub:SetWordWrap(false)
     return card
 end
 
@@ -158,24 +149,22 @@ local function BuildHomeTab(parent)
     model:SetUnit("player")
 
     local facing = 0
-    local dragging = false
     local lastX = 0
+    local function ModelDragUpdate(self)
+        local curX = GetCursorPosition()
+        facing = facing + (curX - lastX) * 0.015
+        lastX = curX
+        if self.SetFacing then self:SetFacing(facing) end
+    end
     model:EnableMouse(true)
-    model:SetScript("OnMouseDown", function(_, button)
+    model:SetScript("OnMouseDown", function(self, button)
         if button == "LeftButton" then
-            dragging = true
             lastX = GetCursorPosition()
+            self:SetScript("OnUpdate", ModelDragUpdate)
         end
     end)
-    model:SetScript("OnMouseUp", function() dragging = false end)
-    model:SetScript("OnUpdate", function(self)
-        if dragging then
-            local curX = GetCursorPosition()
-            facing = facing + (curX - lastX) * 0.015
-            lastX = curX
-            if self.SetFacing then self:SetFacing(facing) end
-        end
-    end)
+    model:SetScript("OnMouseUp", function(self) self:SetScript("OnUpdate", nil) end)
+    model:SetScript("OnHide", function(self) self:SetScript("OnUpdate", nil) end)
 
     local dragHint = modelCard:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
     dragHint:SetPoint("BOTTOM", 0, 10)
@@ -191,31 +180,30 @@ local function BuildHomeTab(parent)
     local campStatusText = f:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     campStatusText:SetPoint("TOPRIGHT", -16, -18)
 
-    -- 2 Rows x 3 Stat Cards (200px each + 10px gaps = 620px total width)
-    local goldCard = CreateStatCard(f, "Gold", 200, 58)
+    local goldCard = CreateStatCard(f, "Gold", "Interface\\Icons\\INV_Misc_Coin_01", 200, 60)
     goldCard:SetPoint("TOPLEFT", subHeader, "BOTTOMLEFT", 0, -14)
     goldCard:SetScript("OnClick", function() if ns.ShowMainWindow then ns:ShowMainWindow("Gold") end end)
 
-    local xpCard = CreateStatCard(f, "Experience", 200, 58)
+    local xpCard = CreateStatCard(f, "Experience", "Interface\\Icons\\INV_Misc_Book_11", 200, 60)
     xpCard:SetPoint("LEFT", goldCard, "RIGHT", 10, 0)
 
-    local favorCard = CreateStatCard(f, "Merchant's Favor", 200, 58)
+    local favorCard = CreateStatCard(f, "Merchant's Favor", "Interface\\Icons\\INV_Crate_04", 200, 60)
     favorCard:SetPoint("LEFT", xpCard, "RIGHT", 10, 0)
     favorCard:SetScript("OnClick", function() if ns.ShowMainWindow then ns:ShowMainWindow("Camping") end end)
 
-    local duraCard = CreateStatCard(f, "Durability", 200, 58)
+    local duraCard = CreateStatCard(f, "Durability", "Interface\\Icons\\Trade_BlackSmithing", 200, 60)
     duraCard:SetPoint("TOPLEFT", goldCard, "BOTTOMLEFT", 0, -10)
 
-    local bagCard = CreateStatCard(f, "Bag Space", 200, 58)
+    local bagCard = CreateStatCard(f, "Bag Space", "Interface\\Icons\\INV_Misc_Bag_08", 200, 60)
     bagCard:SetPoint("LEFT", duraCard, "RIGHT", 10, 0)
 
-    local timeCard = CreateStatCard(f, "Time Played", 200, 58)
+    local timeCard = CreateStatCard(f, "Time Played", "Interface\\Icons\\Spell_Nature_TimeStop", 200, 60)
     timeCard:SetPoint("LEFT", bagCard, "RIGHT", 10, 0)
     timeCard:SetScript("OnClick", function() RequestTimePlayed() end)
 
     local profTitle = f:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    profTitle:SetPoint("TOPLEFT", duraCard, "BOTTOMLEFT", 0, -16)
-    profTitle:SetText("PROFESSIONS   |cff666666(Left-Click: Open 1-300 Guide  •  Right-Click: Open Profession Window)|r")
+    profTitle:SetPoint("TOPLEFT", duraCard, "BOTTOMLEFT", 0, -14)
+    profTitle:SetText("PROFESSIONS   |cff666666(Click any profession to open its 1-300 Guide)|r")
 
     local profBox = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate")
     profBox:SetPoint("TOPLEFT", profTitle, "BOTTOMLEFT", 0, -6)
@@ -235,13 +223,11 @@ local function BuildHomeTab(parent)
         row.bg:SetAllPoints()
         row.bg:SetColorTexture(0, 0, 0, 0)
 
-        row.icon = row:CreateTexture(nil, "ARTWORK")
-        row.icon:SetSize(18, 18)
-        row.icon:SetPoint("TOPLEFT", 4, -2)
-        row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        row.iconHolder = ns.UI:CreateFramedIcon(row, 20)
+        row.iconHolder:SetPoint("TOPLEFT", 4, -1)
 
         row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-        row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+        row.name:SetPoint("LEFT", row.iconHolder, "RIGHT", 6, 0)
 
         row.val = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
         row.val:SetPoint("TOPRIGHT", -4, -4)
@@ -250,12 +236,12 @@ local function BuildHomeTab(parent)
         row.bar:SetPoint("BOTTOMLEFT", 4, 2)
         row.bar:SetPoint("BOTTOMRIGHT", -4, 2)
         row.bar:SetHeight(6)
-        row.bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+        row.bar:SetStatusBarTexture(ns.UI:GetBarTexture())
         row.bar:SetStatusBarColor(0.85, 0.65, 0.20)
 
         local barBg = row.bar:CreateTexture(nil, "BACKGROUND")
         barBg:SetAllPoints()
-        barBg:SetColorTexture(0.05, 0.05, 0.05, 0.9)
+        barBg:SetColorTexture(0.04, 0.04, 0.04, 0.9)
 
         row:SetScript("OnEnter", function(self) self.bg:SetColorTexture(unpack(ns.UI.COLORS.hover)) end)
         row:SetScript("OnLeave", function(self) self.bg:SetColorTexture(0, 0, 0, 0) end)
@@ -281,41 +267,71 @@ local function BuildHomeTab(parent)
     local nextBtns = {}
     for i = 1, 5 do
         local nb = CreateFrame("Button", nil, nextBox)
-        nb:SetHeight(20)
-        nb:SetPoint("TOPLEFT", 10, -7 - (i - 1) * 20)
+        nb:SetHeight(22)
+        nb:SetPoint("TOPLEFT", 10, -8 - (i - 1) * 23)
         nb:SetPoint("RIGHT", -10, 0)
 
         nb.bg = nb:CreateTexture(nil, "BACKGROUND")
         nb.bg:SetAllPoints()
         nb.bg:SetColorTexture(0, 0, 0, 0)
 
-        nb.icon = nb:CreateTexture(nil, "ARTWORK")
-        nb.icon:SetSize(16, 16)
-        nb.icon:SetPoint("LEFT", 4, 0)
-        nb.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        nb.iconHolder = ns.UI:CreateFramedIcon(nb, 20)
+        nb.iconHolder:SetPoint("LEFT", 4, 0)
 
         nb.open = nb:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
         nb.open:SetPoint("RIGHT", -4, 0)
         nb.open:SetText("OPEN >")
 
         nb.txt = nb:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-        nb.txt:SetPoint("LEFT", nb.icon, "RIGHT", 8, 0)
+        nb.txt:SetPoint("LEFT", nb.iconHolder, "RIGHT", 8, 0)
         nb.txt:SetPoint("RIGHT", nb.open, "LEFT", -8, 0)
         nb.txt:SetJustifyH("LEFT")
         nb.txt:SetWordWrap(false)
 
-        nb:SetScript("OnEnter", function(self) self.bg:SetColorTexture(unpack(ns.UI.COLORS.hover)) end)
-        nb:SetScript("OnLeave", function(self) self.bg:SetColorTexture(0, 0, 0, 0) end)
+        nb:SetScript("OnClick", function(self)
+            local s = self._sugg
+            if s and ns.OpenProfessionGuide then ns:OpenProfessionGuide(s.profName, s.isGather) end
+        end)
+        nb:SetScript("OnEnter", function(self)
+            local s = self._sugg
+            if not s then return end
+            self.bg:SetColorTexture(unpack(ns.UI.COLORS.hover))
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText(s.title, 1, 0.85, 0.35)
+            GameTooltip:AddLine(s.detail, 0.9, 0.9, 0.9, true)
+            if s.mats then
+                for _, m in ipairs(s.mats) do
+                    local have = ns:SafeGetItemCount(m.id, true)
+                    GameTooltip:AddLine(string.format("  • %s: %d / %d", m.name, have, m.qty), 0.7, 0.85, 1.0)
+                end
+            end
+            GameTooltip:AddLine("Click to open guide >", 0.3, 0.9, 0.4)
+            GameTooltip:Show()
+        end)
+        nb:SetScript("OnLeave", function(self)
+            self.bg:SetColorTexture(0, 0, 0, 0)
+            GameTooltip:Hide()
+        end)
 
         nb:Hide()
         nextBtns[i] = nb
     end
 
+    for _, row in ipairs(profRows) do
+        row:SetScript("OnClick", function(self)
+            if self._profName and ns.OpenProfessionGuide then
+                ns:OpenProfessionGuide(self._profName, self._isGather)
+            end
+        end)
+    end
+
     local function Refresh()
         model:SetUnit("player")
+        facing = 0
 
         local playerName = UnitName("player")
         local level = UnitLevel("player") or 1
+        local maxLv = (GetMaxPlayerLevel and GetMaxPlayerLevel()) or 60
         local race = UnitRace("player") or ""
         local classDisplay, classFile = UnitClass("player")
         local classColor = (RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]) or { r = 1, g = 0.85, b = 0.4 }
@@ -323,7 +339,7 @@ local function BuildHomeTab(parent)
         header:SetText(playerName)
         header:SetTextColor(classColor.r, classColor.g, classColor.b)
         subHeader:SetText(string.format("Level %d %s %s%s", level, race, classDisplay or "", zoneName ~= "" and ("   •   |cffe6c052" .. zoneName .. "|r") or ""))
-        campStatusText:SetText(GetCampBenefitStatus())
+        campStatusText:SetText(ns:GetCampBenefitStatus())
 
         local curMoney = GetMoney() or 0
         if not sessionStartGold then sessionStartGold = curMoney end
@@ -334,11 +350,11 @@ local function BuildHomeTab(parent)
         elseif netSession < 0 then
             goldCard.sub:SetText("|cffff5555Session: " .. ns:FormatMoney(netSession) .. "|r")
         else
-            goldCard.sub:SetText("Session: 0c")
+            goldCard.sub:SetText("Session: 0c  •  Click >")
         end
 
-        if level >= 60 then
-            xpCard.value:SetText("|cffe6c052Max Level (60)|r")
+        if level >= maxLv then
+            xpCard.value:SetText("|cffe6c052Max Level (" .. maxLv .. ")|r")
             xpCard.sub:SetText("Fully leveled")
         else
             local xp, xpMax = UnitXP("player") or 0, UnitXPMax("player") or 1
@@ -359,9 +375,9 @@ local function BuildHomeTab(parent)
         bagCard.value:SetText(string.format("%s%d|r / %d free", bagColor, free, total))
         bagCard.sub:SetText(waylaidCount > 0 and string.format("|cffe6c052%d Waylaid Crate(s) in bags|r", waylaidCount) or string.format("%d slots used", total - free))
 
-        local favor, repStand, repCur, repMax = GetFavorAndSupplyRep()
+        local favor, repStand, repCur, repMax, isExalted = GetFavorAndSupplyRep()
         favorCard.value:SetText(string.format("|cffe6c052%d|r Favor", favor))
-        favorCard.sub:SetText(string.format("%s (%d / %d)  •  Click >", repStand, repCur, repMax))
+        favorCard.sub:SetText(isExalted and (repStand .. " (Max)  •  Click >") or string.format("%s (%d/%d)  •  Click >", repStand, repCur, repMax))
 
         if JimJimCharDB and JimJimCharDB.timePlayed then
             timeCard.value:SetText(FormatDuration(JimJimCharDB.timePlayed))
@@ -373,41 +389,31 @@ local function BuildHomeTab(parent)
 
         for _, row in ipairs(profRows) do row:Hide() end
         local shown = 0
-        if GetProfessions and GetProfessionInfo then
-            for i = 1, 6 do
-                local profIndex = select(i, GetProfessions())
-                if profIndex then
-                    local name, icon, skill, maxSkill = GetProfessionInfo(profIndex)
-                    if name and shown < #profRows then
-                        shown = shown + 1
-                        local row = profRows[shown]
-                        local curS, maxS = skill or 0, math.max(maxSkill or 1, 1)
-                        local isGather = GATHER_SET[name] == true
-                        row.icon:SetTexture(icon)
-                        row.name:SetText(name)
-                        row.val:SetText(string.format("%d / %d", curS, maxS))
-                        row.bar:SetMinMaxValues(0, maxS)
-                        row.bar:SetValue(curS)
-                        if curS >= 300 then
-                            row.bar:SetStatusBarColor(0.27, 0.85, 0.40)
-                        elseif curS >= maxS then
-                            row.bar:SetStatusBarColor(0.95, 0.55, 0.20)
-                        else
-                            row.bar:SetStatusBarColor(0.85, 0.65, 0.20)
-                        end
-                        row:SetScript("OnClick", function()
-                            if ns.OpenProfessionGuide then
-                                ns:OpenProfessionGuide(name, isGather)
-                            end
-                        end)
-                        row:SetScript("PostClick", function(_, button)
-                            if button == "LeftButton" and ns.OpenProfessionGuide then
-                                ns:OpenProfessionGuide(name, isGather)
-                            end
-                        end)
-                        row:Show()
-                    end
+        local profList = {}
+        for name, info in pairs(ns:GetMyProfessions()) do
+            table.insert(profList, { name = name, info = info })
+        end
+        table.sort(profList, function(a, b) return a.name < b.name end)
+        for _, item in ipairs(profList) do
+            if shown < #profRows then
+                shown = shown + 1
+                local row = profRows[shown]
+                local curS, maxS = item.info.skill or 0, math.max(item.info.max or 1, 1)
+                row._profName = item.name
+                row._isGather = GATHER_SET[item.name] == true
+                row.iconHolder.tex:SetTexture(item.info.icon or (ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[item.name]) or 134400)
+                row.name:SetText(item.name)
+                row.val:SetText(string.format("%d / %d", curS, maxS))
+                row.bar:SetMinMaxValues(0, maxS)
+                row.bar:SetValue(curS)
+                if curS >= 300 then
+                    row.bar:SetStatusBarColor(0.27, 0.85, 0.40)
+                elseif curS >= maxS then
+                    row.bar:SetStatusBarColor(0.95, 0.55, 0.20)
+                else
+                    row.bar:SetStatusBarColor(0.85, 0.65, 0.20)
                 end
+                row:Show()
             end
         end
 
@@ -418,29 +424,9 @@ local function BuildHomeTab(parent)
             for i = 1, math.min(#suggs, #nextBtns) do
                 local s = suggs[i]
                 local nb = nextBtns[i]
-                nb.icon:SetTexture(s.icon or 134400)
+                nb._sugg = s
+                nb.iconHolder.tex:SetTexture(s.icon or 134400)
                 nb.txt:SetText(s.title .. "  |cff888888" .. s.detail .. "|r")
-                nb:SetScript("OnClick", function()
-                    if ns.OpenProfessionGuide then ns:OpenProfessionGuide(s.profName, s.isGather) end
-                end)
-                nb:SetScript("OnEnter", function(self)
-                    self.bg:SetColorTexture(unpack(ns.UI.COLORS.hover))
-                    GameTooltip:SetOwner(self, "ANCHOR_TOP")
-                    GameTooltip:SetText(s.title, 1, 0.85, 0.35)
-                    GameTooltip:AddLine(s.detail, 0.9, 0.9, 0.9, true)
-                    if s.mats then
-                        for _, m in ipairs(s.mats) do
-                            local have = (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(m.id, true)) or 0
-                            GameTooltip:AddLine(string.format("  • %s: %d / %d", m.name, have, m.qty), 0.7, 0.85, 1.0)
-                        end
-                    end
-                    GameTooltip:AddLine("Click to open guide >", 0.3, 0.9, 0.4)
-                    GameTooltip:Show()
-                end)
-                nb:SetScript("OnLeave", function(self)
-                    self.bg:SetColorTexture(0, 0, 0, 0)
-                    GameTooltip:Hide()
-                end)
                 nb:Show()
             end
         else
@@ -453,7 +439,24 @@ local function BuildHomeTab(parent)
     return f
 end
 
+local homeEv = CreateFrame("Frame")
+homeEv:SetScript("OnEvent", function(_, event, unit)
+    if not Home._enabled then return end
+    if event == "UNIT_AURA" and unit ~= "player" then return end
+    if Home._refresh and ns.mainFrame and ns.mainFrame:IsShown() and ns.activeTab == "Home" then
+        Home._refresh()
+    end
+end)
+
 function Home:OnEnable()
+    homeEv:RegisterEvent("PLAYER_MONEY")
+    homeEv:RegisterEvent("PLAYER_XP_UPDATE")
+    homeEv:RegisterEvent("BAG_UPDATE_DELAYED")
+    homeEv:RegisterEvent("UPDATE_INVENTORY_DURABILITY")
+    homeEv:RegisterEvent("SKILL_LINES_CHANGED")
+    homeEv:RegisterEvent("UNIT_AURA")
+    homeEv:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+    homeEv:RegisterEvent("CURRENCY_DISPLAY_UPDATE")
     ns:RegisterTab("Home", BuildHomeTab, function()
         if Home._refresh then Home._refresh() end
     end)
@@ -462,8 +465,12 @@ function Home:OnEnable()
     end
 end
 
+function Home:OnDisable()
+    homeEv:UnregisterAllEvents()
+end
+
 function ns:OnTimePlayedUpdated()
-    if Home._refresh and ns.mainFrame and ns.mainFrame:IsShown() and ns.activeTab == "Home" then
+    if Home._enabled and Home._refresh and ns.mainFrame and ns.mainFrame:IsShown() and ns.activeTab == "Home" then
         Home._refresh()
     end
 end

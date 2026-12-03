@@ -1,24 +1,32 @@
 # JimJim
-A wow forever addon clone of Mastercraft.
 
-Export folder to Interface/AddOns/. make sure folder name is JimJim.
-If it didn't load, git probably renamed the folder JimJim-Main. Rename folder to JimJim.
+A lightweight, modular crafting, Legacy Points, gold-making, fishing, and profession companion suite built specifically for **WoW Forever** (`1.60.1` / Interface `16001`).
 
-Auctioneer, Auctionator, or TradeSkillMaster is needed for Gold data. 
+> **Pricing Addons (Optional, Recommended):** Install **Auctioneer**, **Auctionator**, or **TradeSkillMaster (TSM)** for live Auction House prices in **Legacy Point Shortcuts**, **Gold & Loot Advisor**, **Codex**, **Camping**, and **Angler**. Install **Enchantrix** for enhanced Disenchant value estimates.
 
-# JimJim
-
-A lightweight, modular crafting, gold-making, fishing, and profession suite built specifically for **WoW Forever** (`1.60.1` / Interface `16001`).
+---
 
 ## Installation
 
-Download or clone this repository so the folder sits inside your WoW Forever AddOns directory as **`JimJim`** (not `JimJim-main`):
+### Option 1: Auto-Update with WoWUp (Recommended)
+
+This addon is distributed via GitHub Releases (unlisted — not searchable in WoWUp, CurseForge, or Wago):
+
+1. Remove any older manual `JimJim` folder from `World of Warcraft\_forever_\Interface\AddOns\`.
+2. Open **WoWUp** and select your **WoW Forever** client from the top dropdown.
+3. Go to **Get Addons → Install from URL**, paste `https://github.com/ZyrtecJ/JimJim`, and click **Import → Install**.
+4. In **My Addons**, right-click **JimJim** and check **Auto Update** to receive new updates automatically.
+
+### Option 2: Manual Install
+
+Download the latest release `.zip` from **Releases** (or clone this repository) into your WoW Forever `Interface\AddOns\` directory and make sure the folder is named **`JimJim`** (if GitHub named an extracted source ZIP `JimJim-main`, rename it to `JimJim`):
 
 ```text
 World of Warcraft\_forever_\Interface\AddOns\JimJim\
 ├── JimJim.toc
 ├── Core.lua
 ├── UI.lua
+├── README.md
 └── Modules\
     ├── Alts.lua
     ├── Angler.lua
@@ -27,62 +35,106 @@ World of Warcraft\_forever_\Interface\AddOns\JimJim\
     ├── Gold.lua
     ├── Home.lua
     ├── ItemTracker.lua
+    ├── LegacyPoints.lua
     ├── Professions.lua
     ├── Specializations.lua
     └── TradeBoard.lua
 ```
 
-If using GitHub's **Download ZIP**, extract the archive and rename the folder from `JimJim-main` to `JimJim` before launching or reloading WoW Forever. Make sure **JimJim** is enabled on your AddOns screen.
+Launch or `/reload` WoW Forever and make sure **JimJim** is enabled on your AddOns screen.
+
+---
 
 ## Slash Commands & Minimap Button
 
 | Command / Action | Behavior |
 | --- | --- |
 | `/jj` or `/jimjim` | Toggle the main JimJim window |
-| `/jj config` | Open the Settings tab |
-| `/jj toggle <module>` | Enable or disable a specific module |
-| `/jj status` | Print version and loaded module status in chat |
+| `/jj legacy [150\|225\|300]` | Open **Legacy Point Shortcuts** (optionally targeting 150, 225, 300, or a profession name) |
+| `/jj 150`, `/jj 225`, `/jj 300` | Jump straight to the matching Legacy Point milestone |
+| `/jj list` *(or `shop`, `track`)* | Toggle the floating **Shopping List** window |
+| `/jj board` *(or `msg`, `trade`)* | Toggle the floating **Message Board** window |
+| `/jj fish` *(or `fishing`, `angler`)* | Toggle the floating **Fishing Bar** |
+| `/jj farm` *(or `farming`)* | Toggle the floating **Farming Session** tracker |
+| `/jj config` *(or `settings`)* | Open the Settings tab |
+| `/jj toggle <module>` | Enable or disable a specific module in real time |
+| `/jj status` | Print JimJim version and module status in chat |
+| `/jj help` | List all slash commands in chat |
 | **Minimap Left-Click** | Toggle the main JimJim window |
-| **Minimap Right-Click** | Toggle Trade Board |
-| **Minimap Shift+Click** | Toggle Item Tracker |
+| **Minimap Right-Click** | Toggle Message Board |
+| **Minimap Shift+Click** | Toggle Shopping List |
 | **Minimap Ctrl+Click / Middle-Click** | Toggle the Floating Fishing Bar |
 | **Minimap Drag** | Reposition the button around the minimap |
 
-*(If you run a minimap collector like OneForAll, the button works directly on the minimap rim when parented to `UIParent` and can be hidden anytime in Settings.)*
+*(The minimap button can be hidden anytime in **Settings**, and you can choose whether it stays standalone on the minimap rim or allows minimap bucket/collector addons like MBB, OneForAll, or HidingBar to gather it.)*
 
 ---
 
 ## Modules Overview
 
 ### Home
-Displays an interactive 3D character model (drag to rotate) alongside Gold, XP and Rested XP, Durability, Bag Space, and Time Played cards (click Time Played to query `/played`). Below the stats, JimJim shows live skill bars for your learned professions and clickable Next Steps that jump straight to the matching leveling guide.
+Displays an interactive 3D character model (drag to rotate) alongside live-updating **Gold** (with session net), **XP & Rested XP**, **Durability**, **Bag Space** (including Waylaid Crate count), **Merchant's Favor & Supply Reputation**, **Camp Benefits** buff status, and **Time Played** cards (click Time Played to query `/played`). Below the cards, JimJim shows live skill bars for your learned professions and clickable **Next Steps** that jump straight to the matching guide.
 
 ### Professions & Suggestions
-Professions is split into Gathering, Crafting, and Angler. Crafting provides 1–300 leveling brackets with recipe sources, live bag-and-bank material counts, and a Shopping List button that pushes materials into Item Tracker. Gathering covers Mining, Herbalism, Skinning, and Fishing ranges with an Open Map button and a Start Farming toggle that launches a floating session tracker calculating looted items and gold per hour. The Suggestions tab consolidates all active profession leveling goals with one-click shortcuts.
+**Professions** is organized into **Gathering**, **Crafting**, **Legacy Point Shortcuts**, **Lockpicking**, and **Angler**:
+* **Crafting**: 1–300 WoW Forever leveling brackets with faction-aware trainer/vendor sources, live bag-and-bank material counts, one-click **Shopping List** tracking, a combat-safe **Open Profession** button, and a **Legacy Point Shortcut** jump button.
+* **Gathering**: Mining, Herbalism, Skinning, and Fishing 1–300 zone brackets (including Forever custom zones) with an **Open Map** button and a **Start Farming** toggle that launches a floating session tracker calculating looted items and gold per hour.
+* **Lockpicking**: Rogue 1–300 routes with `5× Level` skill cap tracking and map shortcuts.
+* **Suggestions**: Consolidates all of your character's active leveling next steps across primary professions, secondaries, and Lockpicking into one screen.
+
+### Legacy Point Shortcuts (`150` / `225` / `300`)
+Built specifically for earning WoW Forever's **150**, **225**, and **300** profession Legacy Points as cheaply as possible:
+* **Dynamic Cheapest-Path Optimizer**: Calculates the lowest net-cost route (`Cheapest` vs `Standard 1–300`) across any `From → To` skill range, evaluating alternate and shortcut recipes (including non-fishing Cooking meat routes and cheaper 1–150 / 150–225 / 225–300 brackets) using your realm's live AH prices.
+* **True Net Cost & Intermediate Netting**: Automatically credits crafted intermediates (*Bolts of Cloth*, *Blasting Powder*, *Grinding Stones*, *Fire Oil*, *Cured Hides*, etc.) so raw and intermediate mats are never double-counted, and subtracts **vendor sell-back** on unused crafted outputs.
+* **Flexible Pricing & Inventory Controls**: Switch between **Market Value** and **Min Buyout**, toggle **Subtract bags/bank**, and jump between presets (`Cur→150`, `Cur→225`, `Cur→300`, `1→150`, `1→225`, `1→300`, `150→225`, `225→300`).
+* **Split Route & Shopping List**: Shows the step-by-step route alongside an aggregated Shopping List split into **Auction House** vs **Vendor Reagents** with **Exact** and **Safe (+10%)** quantities and one-click **`Track Exact`** / **`Track +10%`** buttons.
+* **Compare All Profs Leaderboard**: Ranks all 8 main crafting professions side-by-side by net gold cost to reach **150**, **225**, or **300** from your character's current skill while tracking earned Legacy Points (`0/3 LP` – `3/3 LP`).
 
 ### Angler
-Angler lives under Professions and includes a floating Fishing Bar that opens automatically when you equip a fishing pole. It provides one-click Cast, highest bag Lure application, Fishing and Combat gear swapping, and Louder Splash audio mode (raising SFX while muting Music and Ambience, then restoring your original audio settings when finished). You can bind any single key or mouse button to both cast and reel in your catch (when Enable Interact Key is enabled), auto-swap combat weapons if attacked, receive lure expiration warnings, view Session and Lifetime stats, browse the Fish, Gear, and Zone Codex, and track the Sunday Stranglethorn Fishing Extravaganza timer.
+Lives under **Professions → Angler** and includes a floating **Fishing Bar** that opens automatically when you equip a fishing pole:
+* One-click **Cast**, automatic highest bag **Lure** application (including *Aquadynamic Fish Lens*), **Fishing / Combat** gear swapping, and **Louder Splash** audio mode (boosts SFX and mutes Music/Ambience while fishing, with crash-safe SavedVariables CVar recovery).
+* Bind any single key, modifier combo, or mouse button (`Mouse3`/`4`/`5`) to both cast and reel in your catch when *Enable Interact Key* is active.
+* Auto-swaps to your saved **combat weapons** immediately if attacked while fishing and swaps back after combat.
+* Tracks Session, Lifetime, and per-zone fishing catches and gold/hour (using fishing-loot attribution so non-fishing drops aren't mixed in), warns when a lure expires, includes a 40-entry Fish/Gear/Zone **Codex**, and displays a server-time **Stranglethorn Fishing Extravaganza** countdown.
 
-### Gold
-Gold contains Crafts and Loot Advisor, pulling market data from Auctioneer (with Auctionator and TSM fallbacks) alongside JimJim's hourly price history snapshots. Crafts scans open profession windows—including unlearned recipes when Unknown recipes too is enabled—to display craft cost, AH sell value, net profit after the 5% AH cut, margin, and trend percentage. Clicking a recipe opens a detail card with Min, Max, Avg, Avg Buyout, Purchased Avg, and Seen counts, a craft stepper, Track materials, and Open in profession. Loot Advisor evaluates bag items as KEEP, DISENCHANT, AUCTION, or VENDOR and can append that advice directly to item tooltips.
+### Gold & Loot Advisor
+* **Crafting Profit**: Scans open profession windows (preserving full recipe lists even when filters are active, plus Enchanting gear enchants) and combines Auctioneer/Auctionator/TSM prices with realm-scoped hourly price snapshots to show craft cost, AH sell value, net profit after the 5% AH cut, margin, and market trend percentage. Click any recipe for Min/Max/Avg/Buyout stats, a quantity stepper, batch Shopping List tracking, and **Open in profession**.
+* **Loot Advisor**: Scans your bags (keeping bound and unbound stacks separate) and recommends **KEEP**, **DISENCHANT** (using Enchantrix or accurate Classic ilvl brackets, respecting realm/faction Enchanters and Soulbound rules), **AUCTION**, or **VENDOR**, with an optional **item tooltip** line.
 
-### Trade Board
-Trade Board is a floating Trade chat scanner that sorts posts into All, WTS, WTB, and LFG tabs, separating dungeon, raid, role, and quest group requests from buy/sell trade messages. It supports Only for my professions filtering, text search, click-to-whisper, linked item tooltips on hover, and comma-separated alert keywords that highlight matching listings in gold, play a chime, and display a clickable toast notification.
+### Message Board
+A floating chat scanner listening to Trade, General, LFG, World, and Services channels:
+* Automatically categorizes posts into **All**, **WTS**, **WTB**, and **LFG** tabs with channel tags.
+* Word-boundary **Only for my professions** filter, text/player search, click-to-whisper, item/enchant link tooltips on hover, and comma-separated **alert keywords** that highlight matching posts in gold, play an alert chime, and show a clickable toast notification.
 
-### Item Tracker
-Item Tracker provides a floating checklist for farming and crafting goals. Add items by name or Item ID, Shift-click, drag-and-drop, or via Track and Shopping List buttons across the addon. Progress bars update live as you loot or craft, with an optional bank-count toggle and `+`/`-` target adjusters.
+### Shopping List
+A floating, grouped checklist for farming and crafting goals:
+* Add items by name or Item ID (with autocomplete), Shift-click, drag-and-drop onto the window, or via batch **Shopping List** / **Track** buttons across JimJim.
+* Live progress bars update automatically on bag and bank changes, with **Include bank**, **Clear Done**, **Clear All**, `+/-` steppers (`Shift+Click` for ±5), and click-to-search when the Auction House is open.
 
 ### Alts & Cooldowns
-Alts automatically snapshots every character you log into on your account. Characters displays level, class colors, gold, rested XP, professions, and total account gold; Professions shows a cross-character skill matrix; and Send materials matches items in your bags against your alts' active guides or Item Tracker goals so you can click Fill Mail at a mailbox to address and attach stacks in one click. Cooldowns tracks live timers across characters for Alchemy transmutes, Mooncloth, Salt Shaker, and scanned recipe cooldowns.
+* **Characters**: Automatically snapshots every character you log into — displaying class color, level, faction, realm gold vs account gold, rested XP percentage, Merchant's Favor, and professions.
+* **Professions Matrix**: Cross-character overview of every alt's profession levels.
+* **Send Materials**: Matches non-soulbound items in your bags against same-realm, same-faction alts' active guides and Shopping Lists; click **Fill Mail** at an open mailbox to address the mail and attach only the needed stacks into open mail slots.
+* **Cooldowns**: Tracks live ready timers across characters for Alchemy Transmutes, Mooncloth, Salt Shaker, Engineering cooldowns, and more, alongside a full Cooldowns Directory with material tracking.
 
 ### Codex
-Codex is a searchable reference split into Materials, Recipes, and Guild. Materials shows vendor and AH prices, bag counts, gathering sources, recipe usage, and a Track button. Recipes combines your scanned recipes with notable Classic patterns and displays which characters know them. Guild lets you enter any recipe name and click Ask my guild to check your own characters and query online guildmates running JimJim, returning results with a Whisper button.
+* **Materials**: Searchable material reference (with a working **In Bags** filter) showing vendor and AH prices, bag/bank counts, gathering sources, Waylaid Crate uses, a scrollable **Used in** recipe list, and Shopping List tracking.
+* **Recipes**: Merges your scanned recipes with notable Classic & WoW Forever patterns in a combat-safe browser with a dedicated **Open Profession** button.
+* **Ask My Guild**: Searches your current character, your scanned alts, and online guildmates running JimJim (via whispered addon replies) and returns crafters with a direct **Whisper** button.
 
 ### Camping & Specializations
-Camping tracks Merchant's Favor currency, Alliance and Horde Supply faction standing with quartermaster coordinates, Waylaid Crates in your bags (parsing crate tooltips to show required bundles and AH costs), Favor rewards, and Camping 101 plus dungeon camp blueprints with skill checks. Specializations documents permanent Blacksmithing, Engineering, and Leatherworking tracks with trainer locations, notable crafts, and learned indicators.
+* **Supplies & Favor**: Tracks your **Merchant's Favor** balance, **Azeroth Commerce Authority** / **Durotar Supply and Logistics** reputation with quartermaster coordinates, live **Waylaid Crates** in your bags (parsing crate tooltips with AH bundle cost estimates), a **30-crate directory**, and a searchable **Spend Your Favor** rewards & recipe catalog.
+* **Camping & Stations**: Features a **Camping 101** quick-reference with live **Camp Benefits** status plus all **38** WoW Forever camp blueprints and **12** crafting stations with skill status badges.
+* **Specializations**: Covers permanent Blacksmithing, Engineering, and Leatherworking specialization tracks with faction-specific NPCs, turn-in materials, notable crafts, and live `[LEARNED]` indicators.
 
 ### Settings
-Settings acts as the master switchboard to enable or disable individual modules in real time, toggle the minimap button, and reset saved window positions.
+Master switchboard to toggle individual modules on or off in real time (immediately stopping background listeners, hiding floating windows, and showing a clean re-enable overlay on disabled tabs), show or hide the minimap button, choose whether minimap bucket addons (MBB, OneForAll, HidingBar, etc.) can collect it, toggle Loot Advisor tooltips, clear your character recipe cache, or instantly reset all window positions back to defaults.
+
+---
 
 ## Compatibility & Price Sources
-Built for the WoW Forever (`1.60.1.16001`) client API (`C_Item`, `C_Container`, `C_TradeSkillUI`, `TooltipDataProcessor`, `C_TooltipInfo`). Compatible with **Auctioneer (`AucAdvanced`)**, **Auctionator**, and **TradeSkillMaster** for AH pricing, and **Enchantrix** for disenchant estimates.
+
+Built for the **WoW Forever** (`1.60.1` / Interface `16001`) client API (`C_Item`, `C_Container`, `C_TradeSkillUI`, `C_CurrencyInfo`, `C_Reputation`, `C_UnitAuras`, `TooltipDataProcessor`, `C_TooltipInfo`).
+
+* **Auction Pricing**: **Auctioneer (`AucAdvanced`)**, **Auctionator**, **TradeSkillMaster (`TSM_API`)**, `GetAuctionBuyout`, and JimJim's own realm-scoped price snapshots.
+* **Disenchant Estimates**: **Enchantrix** (`GetItemDisenchantTotals`) with built-in Classic item-level dust/essence/shard/crystal fallback tables.

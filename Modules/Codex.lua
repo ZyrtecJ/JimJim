@@ -352,18 +352,8 @@ local function SafeGetItemIcon(itemID)
 end
 
 local function GetPrice(itemID)
-    local ah, vendor = nil, 0
-    if C_Item and C_Item.GetItemInfo then
-        local _, _, _, _, _, _, _, _, _, _, sp = C_Item.GetItemInfo(itemID)
-        vendor = sp or 0
-    end
-    if AucAdvanced and AucAdvanced.API and AucAdvanced.API.GetMarketValue then
-        local ok, mv = pcall(AucAdvanced.API.GetMarketValue, "item:" .. tostring(itemID))
-        if ok and mv and mv > 0 then ah = math.floor(mv) end
-    elseif Auctionator and Auctionator.API and Auctionator.API.v1 and Auctionator.API.v1.GetAuctionPriceByItemID then
-        local ok, p = pcall(Auctionator.API.v1.GetAuctionPriceByItemID, "JimJim", itemID)
-        if ok and p and p > 0 then ah = math.floor(p) end
-    end
+    local vendor = ns:SafeGetItemSellPrice(itemID)
+    local ah = ns:GetMarketPrice(itemID)
     return ah, vendor
 end
 
@@ -375,15 +365,16 @@ end
 
 local function GetMyProfessionSet()
     local set = {}
-    if not (GetProfessions and GetProfessionInfo) then return set end
-    for i = 1, 6 do
-        local idx = select(i, GetProfessions())
-        if idx then
-            local name = GetProfessionInfo(idx)
-            if name then set[name] = true end
-        end
+    for name in pairs(ns:GetMyProfessions()) do
+        set[name] = true
     end
     return set
+end
+
+local function NormalizeRecipeName(name)
+    local s = string.lower(strtrim(name or ""))
+    s = s:gsub("%s*%([^%)]*%)$", "")
+    return strtrim(s)
 end
 
 local function GetAllKnownRecipesCombined()
@@ -393,11 +384,12 @@ local function GetAllKnownRecipesCombined()
         for _, r in ipairs(recipes) do
             if r.learned ~= false then
                 local rName = r.name or ("Recipe #" .. tostring(r.recipeID or ""))
-                local key = profName .. ":" .. string.lower(rName)
+                local key = profName .. ":" .. NormalizeRecipeName(rName)
                 local mats = {}
                 for _, m in ipairs(r.reagents or {}) do
-                    local mn = SafeGetItemInfo(m.itemID) or ("Item #" .. m.itemID)
-                    table.insert(mats, { id = m.itemID, name = mn, qty = m.qty })
+                    local mn = ns:SafeGetItemInfo(m.itemID)
+                    if not mn then ns:RequestItemData(m.itemID) end
+                    table.insert(mats, { id = m.itemID, name = mn or ("Item #" .. m.itemID), qty = m.qty })
                 end
                 seen[key] = { name = rName, prof = profName, skill = "--", source = "Learned", mats = mats, knownBy = { myName } }
                 table.insert(list, seen[key])
@@ -407,7 +399,7 @@ local function GetAllKnownRecipesCombined()
 
     for _, nr in ipairs(NOTABLE_RECIPES) do
         local rName = nr.name or ""
-        local key = nr.prof .. ":" .. string.lower(rName)
+        local key = nr.prof .. ":" .. NormalizeRecipeName(rName)
         if not seen[key] then
             local copy = { name = rName, prof = nr.prof, skill = nr.skill, source = nr.source, mats = nr.mats, knownBy = {} }
             seen[key] = copy
@@ -418,7 +410,7 @@ local function GetAllKnownRecipesCombined()
         end
     end
 
-    table.sort(list, function(a, b) return a.name < b.name end)
+    table.sort(list, function(a, b) return (a.name or "") < (b.name or "") end)
     return list
 end
 
@@ -430,10 +422,10 @@ local function RefreshMaterialsView()
 
     for k, b in pairs(matView.catBtns or {}) do
         if k == matCat then
-            ns.UI:ApplyBackdrop(b, ns.UI.COLORS.active, ns.UI.COLORS.gold, 6)
+            ns.UI:SetBackdropColors(b, ns.UI.COLORS.active, ns.UI.COLORS.gold)
             b.txt:SetTextColor(1, 0.85, 0.35)
         else
-            ns.UI:ApplyBackdrop(b, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
+            ns.UI:SetBackdropColors(b, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft)
             b.txt:SetTextColor(0.82, 0.82, 0.82)
         end
     end
@@ -442,18 +434,23 @@ local function RefreshMaterialsView()
     local items, seenIDs = {}, {}
 
     for _, m in ipairs(MATERIAL_DB) do
-        seenIDs[m.id] = true
         local matchCat = (matCat == "ALL") or (matCat == m.cat)
+        if matCat == "BAGS" then
+            matchCat = ns:SafeGetItemCount(m.id, false) > 0
+        end
         local matchQ = (q == "")
-            or string.lower(m.name):find(q, 1, true)
+            or string.lower(m.name or ""):find(q, 1, true)
             or string.lower(m.source or ""):find(q, 1, true)
             or string.lower(m.crate or ""):find(q, 1, true)
         if matchCat and matchQ then
+            seenIDs[m.id] = true
             table.insert(items, m)
+        elseif matCat == "ALL" then
+            seenIDs[m.id] = true
         end
     end
 
-    if matCat == "ALL" or matCat == "BAGS" then
+    if (matCat == "ALL" or matCat == "BAGS") and C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemInfo then
         local maxBags = NUM_BAG_SLOTS or 4
         for bag = 0, maxBags do
             local slots = C_Container.GetContainerNumSlots(bag) or 0
@@ -461,7 +458,7 @@ local function RefreshMaterialsView()
                 local info = C_Container.GetContainerItemInfo(bag, slot)
                 if info and info.itemID and not seenIDs[info.itemID] then
                     seenIDs[info.itemID] = true
-                    local n = SafeGetItemInfo(info.itemID)
+                    local n = info.itemName or ns:SafeGetItemInfo(info.itemID)
                     if n and (q == "" or string.lower(n):find(q, 1, true)) then
                         table.insert(items, { id = info.itemID, name = n, cat = "BAGS", source = "In your bags" })
                     end
@@ -476,18 +473,21 @@ local function RefreshMaterialsView()
         local row = matRows[i]
         if not row then
             row = CreateFrame("Button", nil, matView.scrollChild, BackdropTemplateMixin and "BackdropTemplate")
-            row:SetSize(310, 26); matRows[i] = row
+            row:SetSize(310, 26)
+            ns.UI:ApplyBackdrop(row, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
+            matRows[i] = row
             row.icon = row:CreateTexture(nil, "ARTWORK"); row.icon:SetSize(18, 18); row.icon:SetPoint("LEFT", 6, 0)
             row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0); row.name:SetWidth(220); row.name:SetJustifyH("LEFT"); row.name:SetWordWrap(false)
             row.cnt = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); row.cnt:SetPoint("RIGHT", -6, 0)
+            row:SetScript("OnClick", function(self) if self._mat then selectedMat = self._mat; RefreshMaterialsView() end end)
         end
+        row._mat = mat
         local isSel = selectedMat and selectedMat.id == mat.id
-        ns.UI:ApplyBackdrop(row, isSel and ns.UI.COLORS.active or ns.UI.COLORS.card, isSel and ns.UI.COLORS.gold or ns.UI.COLORS.borderSoft, 6)
-        row.icon:SetTexture(SafeGetItemIcon(mat.id))
+        ns.UI:SetBackdropColors(row, isSel and ns.UI.COLORS.active or ns.UI.COLORS.card, isSel and ns.UI.COLORS.gold or ns.UI.COLORS.borderSoft)
+        row.icon:SetTexture(ns:SafeGetItemIcon(mat.id))
         row.name:SetText(mat.name)
-        local have = SafeGetItemCount(mat.id)
+        local have = ns:SafeGetItemCount(mat.id, true)
         row.cnt:SetText(have > 0 and ("|cff44dd66" .. have .. "|r") or "0")
-        row:SetScript("OnClick", function() selectedMat = mat; RefreshMaterialsView() end)
         row:ClearAllPoints(); row:SetPoint("TOPLEFT", 0, -y)
         y = y + 28; row:Show()
     end
@@ -496,9 +496,9 @@ local function RefreshMaterialsView()
     if not selectedMat and items[1] then selectedMat = items[1] end
     if selectedMat then
         local d = matView.detail
-        d.icon:SetTexture(SafeGetItemIcon(selectedMat.id))
+        d.icon:SetTexture(ns:SafeGetItemIcon(selectedMat.id))
         d.title:SetText(selectedMat.name)
-        local have = SafeGetItemCount(selectedMat.id)
+        local have = ns:SafeGetItemCount(selectedMat.id, true)
         local ah, vendor = GetPrice(selectedMat.id)
         d.prices:SetText(string.format("In bags/bank: |cffe6c052%d|r\nVendor: %s   •   AH: %s",
             have, vendor > 0 and ns:FormatMoney(vendor) or "--", ah and ns:FormatMoney(ah) or "--"))
@@ -519,6 +519,9 @@ local function RefreshMaterialsView()
             end
         end
         d.usedIn:SetText("|cffe6c052Used in:|r\n" .. (#usedIn > 0 and table.concat(usedIn, "\n") or "|cff888888No cached recipes matched.|r"))
+        if d.usedInChild then
+            d.usedInChild:SetHeight(math.max((d.usedIn:GetStringHeight() or 20) + 12, 40))
+        end
         d.trackBtn:SetScript("OnClick", function()
             if ns.TrackItem then ns:TrackItem(selectedMat.id, 20, "Codex") end
         end)
@@ -527,17 +530,17 @@ local function RefreshMaterialsView()
 end
 
 -- =========================
--- REFRESH RECIPES VIEW
+-- REFRESH RECIPES VIEW (Combat-Safe Rows + Single Secure Open Button)
 -- =========================
 local function RefreshRecipesView()
     if not recView or not recView:IsShown() then return end
 
     for k, b in pairs(recView.profBtns or {}) do
         if k == recProf then
-            ns.UI:ApplyBackdrop(b, ns.UI.COLORS.active, ns.UI.COLORS.gold, 6)
+            ns.UI:SetBackdropColors(b, ns.UI.COLORS.active, ns.UI.COLORS.gold)
             b.txt:SetTextColor(1, 0.85, 0.35)
         else
-            ns.UI:ApplyBackdrop(b, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
+            ns.UI:SetBackdropColors(b, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft)
             b.txt:SetTextColor(0.82, 0.82, 0.82)
         end
     end
@@ -549,7 +552,7 @@ local function RefreshRecipesView()
     for _, r in ipairs(allRec) do
         local matchProf = (recProf == "ALL") or (r.prof == recProf)
         local matchQ = (q == "")
-            or string.lower(r.name):find(q, 1, true)
+            or string.lower(r.name or ""):find(q, 1, true)
             or string.lower(r.source or ""):find(q, 1, true)
         if matchProf and matchQ then
             table.insert(filtered, r)
@@ -561,82 +564,84 @@ local function RefreshRecipesView()
     for i, r in ipairs(filtered) do
         local row = recRows[i]
         if not row then
-            row = CreateFrame("Button", nil, recView.scrollChild, "SecureActionButtonTemplate,BackdropTemplate")
-            row:SetSize(310, 32)
-            row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-            row:SetAttribute("useOnKeyDown", false)
+            -- Normal Button frame so scrolling/filtering/clicking never triggers combat lockdown errors
+            row = CreateFrame("Button", nil, recView.scrollChild, BackdropTemplateMixin and "BackdropTemplate")
+            row:SetSize(310, 34)
+            ns.UI:ApplyBackdrop(row, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
             recRows[i] = row
+            row.iconHolder = ns.UI:CreateFramedIcon(row, 24)
+            row.iconHolder:SetPoint("LEFT", 6, 0)
             row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-            row.name:SetPoint("TOPLEFT", 8, -4); row.name:SetWidth(294); row.name:SetJustifyH("LEFT"); row.name:SetWordWrap(false)
+            row.name:SetPoint("TOPLEFT", row.iconHolder, "TOPRIGHT", 6, 0); row.name:SetWidth(264); row.name:SetJustifyH("LEFT"); row.name:SetWordWrap(false)
             row.sub = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
             row.sub:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -2)
+            row:SetScript("OnClick", function(self)
+                if self._recipe then
+                    selectedRecipe = self._recipe
+                    RefreshRecipesView()
+                end
+            end)
+            row:SetScript("OnEnter", function(self)
+                local rec = self._recipe
+                if not rec then return end
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:SetText(rec.name, 1, 0.85, 0.35)
+                GameTooltip:AddLine("Click to view materials and source.", 0.8, 0.8, 0.8)
+                GameTooltip:Show()
+            end)
+            row:SetScript("OnLeave", function() GameTooltip:Hide() end)
         end
 
+        row._recipe = r
+        local firstMat = r.mats and r.mats[1] and r.mats[1].id
+        local recIcon = (firstMat and ns:SafeGetItemIcon(firstMat)) or (ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[r.prof]) or 134400
+        row.iconHolder.tex:SetTexture(recIcon)
+
         local isSel = selectedRecipe and selectedRecipe.name == r.name and selectedRecipe.prof == r.prof
-        ns.UI:ApplyBackdrop(row, isSel and ns.UI.COLORS.active or ns.UI.COLORS.card, isSel and ns.UI.COLORS.gold or ns.UI.COLORS.borderSoft, 6)
+        ns.UI:SetBackdropColors(row, isSel and ns.UI.COLORS.active or ns.UI.COLORS.card, isSel and ns.UI.COLORS.gold or ns.UI.COLORS.borderSoft)
         row.name:SetText(r.name)
         row.sub:SetText(string.format("%s (%s)%s", r.prof, tostring(r.skill or "--"), #r.knownBy > 0 and "  |cff44dd66[Known]|r" or ""))
 
-        local knowsProf = myProfs[r.prof] == true
-        if not (InCombatLockdown and InCombatLockdown()) then
-            if knowsProf then
-                row:SetAttribute("type2", "spell")
-                row:SetAttribute("spell2", r.prof)
-            else
-                row:SetAttribute("type2", nil)
-                row:SetAttribute("spell2", nil)
-            end
-        end
-
-        row:SetScript("PostClick", function(_, button)
-            if button == "RightButton" then
-                if not knowsProf then
-                    ns:Print("You haven't learned " .. r.prof .. " on this character.")
-                elseif InCombatLockdown and InCombatLockdown() then
-                    ns:Print("Cannot open profession window during combat.")
-                end
-                return
-            end
-            selectedRecipe = r
-            RefreshRecipesView()
-        end)
-        row:SetScript("OnEnter", function(self)
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:SetText(r.name, 1, 0.85, 0.35)
-            GameTooltip:AddLine("Left-Click: View materials", 0.8, 0.8, 0.8)
-            if knowsProf then
-                GameTooltip:AddLine("Right-Click: Open " .. r.prof .. " window", 0.3, 0.9, 0.4)
-            else
-                GameTooltip:AddLine("Right-Click: (" .. r.prof .. " not learned)", 0.6, 0.6, 0.6)
-            end
-            GameTooltip:Show()
-        end)
-        row:SetScript("OnLeave", function() GameTooltip:Hide() end)
-
         row:ClearAllPoints(); row:SetPoint("TOPLEFT", 0, -y)
-        y = y + 34; row:Show()
+        y = y + 36; row:Show()
     end
     recView.scrollChild:SetHeight(math.max(y, 1))
 
     if not selectedRecipe and filtered[1] then selectedRecipe = filtered[1] end
     if selectedRecipe then
         local d = recView.detail
-        d.title:SetText(selectedRecipe.name)
-        d.sub:SetText(string.format("%s (Skill: %s)\nSource: |cffcccccc%s|r\n|cff44dd66Tip: Right-Click any recipe row to open its profession window.|r", selectedRecipe.prof, tostring(selectedRecipe.skill), selectedRecipe.source or "Trainer"))
+        local pIconStr = ns.UI.FormatInlineIcon and ns.UI:FormatInlineIcon((ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[selectedRecipe.prof]) or 134400, 18) or ""
+        d.title:SetText(pIconStr .. "  " .. selectedRecipe.name)
+        d.sub:SetText(string.format("%s (Skill: %s)\nSource: |cffcccccc%s|r", selectedRecipe.prof, tostring(selectedRecipe.skill), selectedRecipe.source or "Trainer"))
         d.known:SetText(#selectedRecipe.knownBy > 0 and ("|cff44dd66Known by: " .. table.concat(selectedRecipe.knownBy, ", ") .. "|r") or "|cff888888Not yet scanned on this character|r")
 
         local matLines = {}
         for _, m in ipairs(selectedRecipe.mats or {}) do
-            local have = SafeGetItemCount(m.id)
+            local have = ns:SafeGetItemCount(m.id, true)
             local col = have >= m.qty and "|cff44dd66" or "|cffffffff"
-            table.insert(matLines, string.format("• %s: %s%d / %d|r", m.name, col, have, m.qty))
+            local mIcon = ns.UI.FormatInlineIcon and ns.UI:FormatInlineIcon(ns:SafeGetItemIcon(m.id), 15) or "•"
+            table.insert(matLines, string.format("%s  %s: %s%d / %d|r", mIcon, m.name, col, have, m.qty))
         end
         d.mats:SetText("|cffe6c052Materials:|r\n" .. (#matLines > 0 and table.concat(matLines, "\n") or "--"))
 
+        if d.openBtn and not (InCombatLockdown and InCombatLockdown()) then
+            local knowsProf = myProfs[selectedRecipe.prof] == true
+            if knowsProf then
+                local castSpell = (selectedRecipe.prof == "Mining") and "Smelting" or selectedRecipe.prof
+                d.openBtn:SetAttribute("type", "spell")
+                d.openBtn:SetAttribute("spell", castSpell)
+                d.openBtn.txt:SetText("Open " .. castSpell)
+                d.openBtn:Show()
+            else
+                d.openBtn:Hide()
+            end
+        end
+
         d.trackBtn:SetScript("OnClick", function()
-            if not ns.TrackItem then return end
-            for _, m in ipairs(selectedRecipe.mats or {}) do
-                ns:TrackItem(m.id, m.qty, selectedRecipe.name)
+            if ns.TrackItemsBatch then
+                ns:TrackItemsBatch(selectedRecipe.mats, selectedRecipe.name)
+            elseif ns.TrackItem then
+                for _, m in ipairs(selectedRecipe.mats or {}) do ns:TrackItem(m.id, m.qty, selectedRecipe.name) end
             end
         end)
         d.trackBtn:Show()
@@ -673,27 +678,53 @@ local function RefreshGuildView()
     guildView.emptyLabel:SetShown(#guildResults == 0)
 end
 
+local activeGuildReqID = nil
+
+local function AddGuildResultUnique(entry)
+    for _, existing in ipairs(guildResults) do
+        if existing.crafter == entry.crafter and existing.recipe == entry.recipe and existing.prof == entry.prof then
+            return
+        end
+    end
+    table.insert(guildResults, entry)
+end
+
 local function AskMyGuild(query)
+    if not Codex._enabled then return end
     query = strtrim(query or "")
     if query == "" then return end
     guildQuery = query
+    activeGuildReqID = tostring(time() % 100000) .. tostring(math.random(10, 99))
     wipe(guildResults)
 
     local lq = string.lower(query)
     local myName = UnitName("player") or "You"
+    local myRealm = GetRealmName() or ""
     for profName, list in pairs((JimJimCharDB and JimJimCharDB.knownRecipes) or {}) do
         for _, r in ipairs(list) do
-            if r.learned ~= false and string.lower(r.name):find(lq, 1, true) then
-                table.insert(guildResults, { crafter = myName .. " (You)", prof = profName, recipe = r.name, isSelf = true })
+            if r.learned ~= false and r.name and string.lower(r.name):find(lq, 1, true) then
+                AddGuildResultUnique({ crafter = myName .. " (You)", prof = profName, recipe = r.name, isSelf = true })
+            end
+        end
+    end
+    -- Also search your own scanned alts on the same realm
+    for _, alt in pairs((JimJimDB and JimJimDB.alts) or {}) do
+        if alt.name and alt.name ~= myName and alt.realm == myRealm and alt.knownRecipesSummary then
+            for profName, names in pairs(alt.knownRecipesSummary) do
+                for _, rName in ipairs(names) do
+                    if string.lower(rName):find(lq, 1, true) then
+                        AddGuildResultUnique({ crafter = alt.name .. " (Alt)", prof = profName, recipe = rName, isSelf = true })
+                    end
+                end
             end
         end
     end
 
     if IsInGuild and IsInGuild() and C_ChatInfo and C_ChatInfo.SendAddonMessage then
-        pcall(C_ChatInfo.SendAddonMessage, ADDON_PREFIX, "ASK|" .. query, "GUILD")
-        guildView.status:SetText("Asked online guildmates running JimJim for '" .. query .. "'...")
+        pcall(C_ChatInfo.SendAddonMessage, ADDON_PREFIX, "ASK|" .. activeGuildReqID .. "|" .. query, "GUILD")
+        guildView.status:SetText("Asked your alts + online guildmates running JimJim for '" .. query .. "'...")
     else
-        guildView.status:SetText("Searched your cached recipes (not in a guild or addon comm unavailable).")
+        guildView.status:SetText("Searched your character & alts (not in a guild or addon comm unavailable).")
     end
     RefreshGuildView()
 end
@@ -710,8 +741,8 @@ local function BuildCodexTab(parent)
     local function SelectSub(key)
         activeCodexSub = key
         for k, b in pairs(subBtns) do
-            if k == key then ns.UI:ApplyBackdrop(b, ns.UI.COLORS.active, ns.UI.COLORS.gold, 8); b.txt:SetTextColor(1, 0.85, 0.35)
-            else ns.UI:ApplyBackdrop(b, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8); b.txt:SetTextColor(0.8, 0.8, 0.8) end
+            if k == key then ns.UI:SetBackdropColors(b, ns.UI.COLORS.active, ns.UI.COLORS.gold); b.txt:SetTextColor(1, 0.85, 0.35)
+            else ns.UI:SetBackdropColors(b, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft); b.txt:SetTextColor(0.8, 0.8, 0.8) end
         end
         matView:SetShown(key == "MATERIALS")
         recView:SetShown(key == "RECIPES")
@@ -729,6 +760,7 @@ local function BuildCodexTab(parent)
     }) do
         local b = CreateFrame("Button", nil, f, BackdropTemplateMixin and "BackdropTemplate")
         b:SetSize(104, 24)
+        ns.UI:ApplyBackdrop(b, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
         if not prev then b:SetPoint("TOPLEFT", 14, -12) else b:SetPoint("LEFT", prev, "RIGHT", 6, 0) end
         b.txt = b:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); b.txt:SetPoint("CENTER"); b.txt:SetText(t.label)
         b:SetScript("OnClick", function() SelectSub(t.key) end)
@@ -741,28 +773,35 @@ local function BuildCodexTab(parent)
     matView.catBtns = {}
 
     local mSearch = CreateFrame("EditBox", nil, matView, "InputBoxTemplate")
-    mSearch:SetSize(200, 20); mSearch:SetPoint("TOPLEFT", 16, -4); mSearch:SetAutoFocus(false)
-    mSearch:SetScript("OnTextChanged", function(self) matSearch = self:GetText() or ""; RefreshMaterialsView() end)
-    local mPH = mSearch:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); mPH:SetPoint("LEFT", 4, 0); mPH:SetText("Search materials, zones, crates...")
-    mSearch:HookScript("OnTextChanged", function(self) mPH:SetShown((self:GetText() or "") == "") end)
+    mSearch:SetSize(165, 20); mSearch:SetPoint("TOPLEFT", 16, -4); mSearch:SetAutoFocus(false)
+    local mPH = mSearch:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); mPH:SetPoint("LEFT", 4, 0); mPH:SetText("Search mats, zones...")
+    mSearch:SetScript("OnTextChanged", function(self)
+        local t = self:GetText() or ""
+        mPH:SetShown(t == "")
+        matSearch = t
+        RefreshMaterialsView()
+    end)
+    mSearch:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    mSearch:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
 
     local prevMC
     for _, cat in ipairs({
         { k = "ALL",    l = "All" },
-        { k = "Ores",   l = "Ores & Bars" },
-        { k = "Stone",  l = "Stone & Gems" },
-        { k = "Cloth",  l = "Cloth & Leather" },
-        { k = "Herbs",  l = "Herbs & Seeds" },
-        { k = "Ench",   l = "Enchanting" },
-        { k = "Fish",   l = "Fish & Meat" },
-        { k = "Vendor", l = "Vendor & Parts" },
+        { k = "Ores",   l = "Ores" },
+        { k = "Stone",  l = "Stone/Gem" },
+        { k = "Cloth",  l = "Cloth/Lthr" },
+        { k = "Herbs",  l = "Herbs" },
+        { k = "Ench",   l = "Ench" },
+        { k = "Fish",   l = "Fish/Meat" },
+        { k = "Vendor", l = "Vendor" },
         { k = "BAGS",   l = "In Bags" },
     }) do
         local b = CreateFrame("Button", nil, matView, BackdropTemplateMixin and "BackdropTemplate")
         b:SetHeight(20)
+        ns.UI:ApplyBackdrop(b, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
         b.txt = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); b.txt:SetPoint("CENTER"); b.txt:SetText(cat.l)
-        b:SetWidth((b.txt:GetStringWidth() or 36) + 12)
-        if not prevMC then b:SetPoint("LEFT", mSearch, "RIGHT", 10, 0) else b:SetPoint("LEFT", prevMC, "RIGHT", 4, 0) end
+        b:SetWidth(math.max(b.txt:GetStringWidth() or 0, 26) + 12)
+        if not prevMC then b:SetPoint("LEFT", mSearch, "RIGHT", 8, 0) else b:SetPoint("LEFT", prevMC, "RIGHT", 4, 0) end
         b:SetScript("OnClick", function() matCat = cat.k; selectedMat = nil; RefreshMaterialsView() end)
         matView.catBtns[cat.k] = b
         prevMC = b
@@ -778,8 +817,17 @@ local function BuildCodexTab(parent)
     md.icon = md:CreateTexture(nil, "ARTWORK"); md.icon:SetSize(32, 32); md.icon:SetPoint("TOPLEFT", 14, -14)
     md.title = md:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge"); md.title:SetPoint("LEFT", md.icon, "RIGHT", 10, 0)
     md.prices = md:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); md.prices:SetPoint("TOPLEFT", md.icon, "BOTTOMLEFT", 0, -14); md.prices:SetJustifyH("LEFT")
-    md.source = md:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); md.source:SetPoint("TOPLEFT", md.prices, "BOTTOMLEFT", 0, -14); md.source:SetWidth(490); md.source:SetJustifyH("LEFT")
-    md.usedIn = md:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); md.usedIn:SetPoint("TOPLEFT", md.source, "BOTTOMLEFT", 0, -14); md.usedIn:SetWidth(490); md.usedIn:SetJustifyH("LEFT")
+    md.source = md:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); md.source:SetPoint("TOPLEFT", md.prices, "BOTTOMLEFT", 0, -14); md.source:SetWidth(470); md.source:SetJustifyH("LEFT")
+
+    local usedScroll = CreateFrame("ScrollFrame", nil, md, "UIPanelScrollFrameTemplate")
+    usedScroll:SetPoint("TOPLEFT", md.source, "BOTTOMLEFT", 0, -12)
+    usedScroll:SetPoint("BOTTOMRIGHT", md, "BOTTOMRIGHT", -28, 12)
+    md.usedInChild = CreateFrame("Frame", nil, usedScroll)
+    md.usedInChild:SetSize(450, 1)
+    usedScroll:SetScrollChild(md.usedInChild)
+    md.usedIn = md.usedInChild:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    md.usedIn:SetPoint("TOPLEFT", 0, 0); md.usedIn:SetWidth(446); md.usedIn:SetJustifyH("LEFT")
+
     md.trackBtn = CreateFrame("Button", nil, md, BackdropTemplateMixin and "BackdropTemplate")
     md.trackBtn:SetSize(112, 24); md.trackBtn:SetPoint("TOPRIGHT", -14, -14)
     ns.UI:ApplyBackdrop(md.trackBtn, { 0.16, 0.25, 0.14, 0.95 }, { 0.35, 0.65, 0.35, 0.95 }, 8)
@@ -793,28 +841,35 @@ local function BuildCodexTab(parent)
     recView.profBtns = {}
 
     local rSearch = CreateFrame("EditBox", nil, recView, "InputBoxTemplate")
-    rSearch:SetSize(200, 20); rSearch:SetPoint("TOPLEFT", 16, -4); rSearch:SetAutoFocus(false)
-    rSearch:SetScript("OnTextChanged", function(self) recSearch = self:GetText() or ""; RefreshRecipesView() end)
-    local rPH = rSearch:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); rPH:SetPoint("LEFT", 4, 0); rPH:SetText("Search recipes, vendors, drops...")
-    rSearch:HookScript("OnTextChanged", function(self) rPH:SetShown((self:GetText() or "") == "") end)
+    rSearch:SetSize(165, 20); rSearch:SetPoint("TOPLEFT", 16, -4); rSearch:SetAutoFocus(false)
+    local rPH = rSearch:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); rPH:SetPoint("LEFT", 4, 0); rPH:SetText("Search recipes, drops...")
+    rSearch:SetScript("OnTextChanged", function(self)
+        local t = self:GetText() or ""
+        rPH:SetShown(t == "")
+        recSearch = t
+        RefreshRecipesView()
+    end)
+    rSearch:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    rSearch:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
 
     local prevRP
     for _, p in ipairs({
         { k = "ALL",            l = "All" },
-        { k = "Alchemy",        l = "Alchemy" },
-        { k = "Blacksmithing",  l = "Blacksmith" },
-        { k = "Enchanting",     l = "Enchanting" },
-        { k = "Engineering",    l = "Engineering" },
-        { k = "Leatherworking", l = "Leatherwork" },
-        { k = "Tailoring",      l = "Tailoring" },
-        { k = "Cooking",        l = "Cooking" },
+        { k = "Alchemy",        l = "Alch" },
+        { k = "Blacksmithing",  l = "BS" },
+        { k = "Enchanting",     l = "Ench" },
+        { k = "Engineering",    l = "Eng" },
+        { k = "Leatherworking", l = "LW" },
+        { k = "Tailoring",      l = "Tailor" },
+        { k = "Cooking",        l = "Cook" },
         { k = "First Aid",      l = "First Aid" },
     }) do
         local b = CreateFrame("Button", nil, recView, BackdropTemplateMixin and "BackdropTemplate")
         b:SetHeight(20)
+        ns.UI:ApplyBackdrop(b, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
         b.txt = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); b.txt:SetPoint("CENTER"); b.txt:SetText(p.l)
-        b:SetWidth((b.txt:GetStringWidth() or 36) + 12)
-        if not prevRP then b:SetPoint("LEFT", rSearch, "RIGHT", 10, 0) else b:SetPoint("LEFT", prevRP, "RIGHT", 4, 0) end
+        b:SetWidth(math.max(b.txt:GetStringWidth() or 0, 26) + 12)
+        if not prevRP then b:SetPoint("LEFT", rSearch, "RIGHT", 8, 0) else b:SetPoint("LEFT", prevRP, "RIGHT", 4, 0) end
         b:SetScript("OnClick", function() recProf = p.k; selectedRecipe = nil; RefreshRecipesView() end)
         recView.profBtns[p.k] = b
         prevRP = b
@@ -827,15 +882,24 @@ local function BuildCodexTab(parent)
     local rd = CreateFrame("Frame", nil, recView, BackdropTemplateMixin and "BackdropTemplate")
     rd:SetPoint("TOPLEFT", rScroll, "TOPRIGHT", 28, 0); rd:SetPoint("BOTTOMRIGHT", -14, 12)
     ns.UI:ApplyBackdrop(rd, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 10)
-    rd.title = rd:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge"); rd.title:SetPoint("TOPLEFT", 14, -14); rd.title:SetWidth(360); rd.title:SetJustifyH("LEFT")
-    rd.sub = rd:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); rd.sub:SetPoint("TOPLEFT", rd.title, "BOTTOMLEFT", 0, -6); rd.sub:SetWidth(490); rd.sub:SetJustifyH("LEFT")
+    rd.title = rd:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge"); rd.title:SetPoint("TOPLEFT", 14, -14); rd.title:SetWidth(330); rd.title:SetJustifyH("LEFT")
+    rd.sub = rd:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); rd.sub:SetPoint("TOPLEFT", rd.title, "BOTTOMLEFT", 0, -6); rd.sub:SetWidth(470); rd.sub:SetJustifyH("LEFT")
     rd.known = rd:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); rd.known:SetPoint("TOPLEFT", rd.sub, "BOTTOMLEFT", 0, -10)
-    rd.mats = rd:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); rd.mats:SetPoint("TOPLEFT", rd.known, "BOTTOMLEFT", 0, -14); rd.mats:SetWidth(490); rd.mats:SetJustifyH("LEFT")
+    rd.mats = rd:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); rd.mats:SetPoint("TOPLEFT", rd.known, "BOTTOMLEFT", 0, -14); rd.mats:SetWidth(470); rd.mats:SetJustifyH("LEFT")
+
     rd.trackBtn = CreateFrame("Button", nil, rd, BackdropTemplateMixin and "BackdropTemplate")
     rd.trackBtn:SetSize(112, 24); rd.trackBtn:SetPoint("TOPRIGHT", -14, -14)
     ns.UI:ApplyBackdrop(rd.trackBtn, { 0.16, 0.25, 0.14, 0.95 }, { 0.35, 0.65, 0.35, 0.95 }, 8)
     local rtt = rd.trackBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); rtt:SetPoint("CENTER"); rtt:SetText("Shopping List")
     rd.trackBtn:Hide()
+
+    rd.openBtn = CreateFrame("Button", nil, rd, "SecureActionButtonTemplate,BackdropTemplate")
+    rd.openBtn:SetSize(112, 22); rd.openBtn:SetPoint("TOPRIGHT", rd.trackBtn, "BOTTOMRIGHT", 0, -6)
+    rd.openBtn:RegisterForClicks("LeftButtonUp")
+    rd.openBtn:SetAttribute("useOnKeyDown", false)
+    ns.UI:ApplyBackdrop(rd.openBtn, { 0.14, 0.22, 0.32, 0.95 }, { 0.35, 0.60, 0.92, 0.95 }, 8)
+    rd.openBtn.txt = rd.openBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); rd.openBtn.txt:SetPoint("CENTER"); rd.openBtn.txt:SetText("Open Prof")
+    rd.openBtn:Hide()
     recView.detail = rd
 
     -- 3. GUILD VIEW
@@ -844,9 +908,10 @@ local function BuildCodexTab(parent)
 
     local gBox = CreateFrame("EditBox", nil, guildView, "InputBoxTemplate")
     gBox:SetSize(320, 20); gBox:SetPoint("TOPLEFT", 16, -6); gBox:SetAutoFocus(false)
-    gBox:SetScript("OnEnterPressed", function(self) AskMyGuild(self:GetText()) end)
     local gPH = gBox:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); gPH:SetPoint("LEFT", 4, 0); gPH:SetText("Recipe name (e.g. Mithril Spurs, Crusader)...")
-    gBox:HookScript("OnTextChanged", function(self) gPH:SetShown((self:GetText() or "") == "") end)
+    gBox:SetScript("OnTextChanged", function(self) gPH:SetShown((self:GetText() or "") == "") end)
+    gBox:SetScript("OnEnterPressed", function(self) self:ClearFocus(); AskMyGuild(self:GetText()) end)
+    gBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
 
     local askBtn = CreateFrame("Button", nil, guildView, BackdropTemplateMixin and "BackdropTemplate")
     askBtn:SetSize(110, 22); askBtn:SetPoint("LEFT", gBox, "RIGHT", 10, 0)
@@ -873,10 +938,17 @@ local function BuildCodexTab(parent)
 end
 
 -- =========================
--- ADDON COMM LISTENER (GUILD)
+-- ADDON COMM LISTENER (GUILD - Whispered Replies with Request ID)
 -- =========================
 local commFrame = CreateFrame("Frame")
 commFrame:SetScript("OnEvent", function(_, event, prefix, msg, _, sender)
+    if event == "BAG_UPDATE_DELAYED" then
+        if codexFrame and codexFrame:IsShown() then
+            if activeCodexSub == "MATERIALS" then RefreshMaterialsView()
+            elseif activeCodexSub == "RECIPES" then RefreshRecipesView() end
+        end
+        return
+    end
     if event ~= "CHAT_MSG_ADDON" or prefix ~= ADDON_PREFIX then return end
     if not Codex._enabled then return end
     if issecretvalue and (issecretvalue(msg) or issecretvalue(sender)) then return end
@@ -886,21 +958,41 @@ commFrame:SetScript("OnEvent", function(_, event, prefix, msg, _, sender)
     local me = UnitName("player") or ""
     if senderShort == me then return end
 
-    local cmd, arg1, arg2 = strsplit("|", msg, 3)
+    local cmd, arg1, arg2, arg3 = strsplit("|", msg, 4)
     if cmd == "ASK" and arg1 then
-        local lq = string.lower(strtrim(arg1))
+        -- Support both new format ASK|<reqID>|<query> and legacy ASK|<query>
+        local reqID, queryText
+        if arg2 and arg2 ~= "" then
+            reqID, queryText = arg1, arg2
+        else
+            reqID, queryText = "0", arg1
+        end
+        local lq = string.lower(strtrim(queryText or ""))
+        if lq == "" or #lq < 2 then return end
+
+        local sent = 0
         for profName, list in pairs((JimJimCharDB and JimJimCharDB.knownRecipes) or {}) do
             for _, r in ipairs(list) do
-                if r.learned ~= false and string.lower(r.name):find(lq, 1, true) then
+                if r.learned ~= false and r.name and string.lower(r.name):find(lq, 1, true) then
                     if C_ChatInfo and C_ChatInfo.SendAddonMessage then
-                        pcall(C_ChatInfo.SendAddonMessage, ADDON_PREFIX, "ANS|" .. r.name .. "|" .. profName, "GUILD")
+                        pcall(C_ChatInfo.SendAddonMessage, ADDON_PREFIX, "ANS|" .. reqID .. "|" .. r.name .. "|" .. profName, "WHISPER", sender)
                     end
-                    return
+                    sent = sent + 1
+                    if sent >= 5 then return end
                 end
             end
         end
     elseif cmd == "ANS" and arg1 and arg2 then
-        table.insert(guildResults, { crafter = senderShort, recipe = arg1, prof = arg2, isSelf = false })
+        -- Support both ANS|<reqID>|<recipe>|<prof> and legacy ANS|<recipe>|<prof>
+        local reqID, rName, profName
+        if arg3 and arg3 ~= "" then
+            reqID, rName, profName = arg1, arg2, arg3
+        else
+            reqID, rName, profName = nil, arg1, arg2
+        end
+        if reqID and activeGuildReqID and reqID ~= activeGuildReqID then return end
+        if not activeGuildReqID then return end
+        AddGuildResultUnique({ crafter = senderShort, recipe = rName, prof = profName, isSelf = false })
         if guildView and guildView:IsShown() then RefreshGuildView() end
     end
 end)
@@ -910,6 +1002,7 @@ function Codex:OnEnable()
         pcall(C_ChatInfo.RegisterAddonMessagePrefix, ADDON_PREFIX)
     end
     commFrame:RegisterEvent("CHAT_MSG_ADDON")
+    commFrame:RegisterEvent("BAG_UPDATE_DELAYED")
     ns:RegisterTab("Codex", BuildCodexTab, function()
         if activeCodexSub == "MATERIALS" then RefreshMaterialsView()
         elseif activeCodexSub == "RECIPES" then RefreshRecipesView()
