@@ -11,6 +11,166 @@ local GATHER_SET = {
     ["Mining"] = true, ["Herbalism"] = true, ["Skinning"] = true, ["Fishing"] = true,
 }
 
+local BACKDROP_DIR = "Interface\\AddOns\\JimJim\\Media\\Backdrops\\"
+
+local BACKDROP_DEFS = {
+    NightElf = { label = "Teldrassil",    title = "Teldrassil Moonwell Shrine", tex = BACKDROP_DIR .. "NightElf", faction = "Alliance" },
+    Gnome    = { label = "Gnomeregan",    title = "Gnomeregan Workshop",        tex = BACKDROP_DIR .. "Gnome",    faction = "Alliance" },
+    Human    = { label = "Stormwind",     title = "Stormwind Cathedral",        tex = BACKDROP_DIR .. "Human",    faction = "Alliance" },
+    Dwarf    = { label = "Ironforge",     title = "Ironforge Great Forge",      tex = BACKDROP_DIR .. "Dwarf",    faction = "Alliance" },
+    Orc      = { label = "Orgrimmar",     title = "Orgrimmar Canyon",           tex = BACKDROP_DIR .. "Orc",      faction = "Horde" },
+    Undead   = { label = "Undercity",     title = "Undercity Crypt",            tex = BACKDROP_DIR .. "Undead",   faction = "Horde" },
+    Tauren   = { label = "Thunder Bluff", title = "Thunder Bluff Mesa",         tex = BACKDROP_DIR .. "Tauren",   faction = "Horde" },
+    Troll    = { label = "Echo Isles",    title = "Echo Isles Shrine",          tex = BACKDROP_DIR .. "Troll",    faction = "Horde" },
+    Skyborne = { label = "Zephras Isles", title = "Zephras Isles Sanctuary",    tex = BACKDROP_DIR .. "Skyborne", faction = "Neutral" },
+    Horde    = { label = "Horde Hall",    title = "Grommash Hold War Hall",     tex = BACKDROP_DIR .. "Horde",    faction = "Horde" },
+    Fishing  = { label = "Moonlit Pier",  title = "Moonlit Fishing Pier",       tex = BACKDROP_DIR .. "Fishing",  faction = "Neutral" },
+}
+
+local ALL_BACKDROP_ORDER = {
+    "NightElf", "Gnome", "Human", "Dwarf",
+    "Orc", "Horde", "Undead", "Tauren", "Troll",
+    "Skyborne", "Fishing",
+}
+
+local ZONE_TO_BACKDROP = {
+    ["stormwind"] = "Human", ["elwynn"] = "Human", ["goldshire"] = "Human",
+    ["ironforge"] = "Dwarf", ["dun morogh"] = "Dwarf", ["loch modan"] = "Dwarf",
+    ["gnomeregan"] = "Gnome", ["tinkertown"] = "Gnome",
+    ["darnassus"] = "NightElf", ["teldrassil"] = "NightElf", ["darkshore"] = "NightElf", ["ashenvale"] = "NightElf", ["moonglade"] = "NightElf",
+    ["orgrimmar"] = "Orc", ["durotar"] = "Orc",
+    ["echo isles"] = "Troll", ["sen'jin"] = "Troll", ["stranglethorn"] = "Troll", ["zul'gurub"] = "Troll",
+    ["undercity"] = "Undead", ["tirisfal"] = "Undead", ["silverpine"] = "Undead", ["plaguelands"] = "Undead",
+    ["thunder bluff"] = "Tauren", ["mulgore"] = "Tauren", ["barrens"] = "Tauren",
+    ["zephras"] = "Skyborne",
+}
+
+local FACTION_ACCENT = {
+    Alliance = { 0.28, 0.56, 0.96, 0.85 },
+    Horde    = { 0.88, 0.24, 0.20, 0.85 },
+    Neutral  = { 0.92, 0.76, 0.34, 0.85 },
+}
+
+local FACTION_BORDER = {
+    Alliance = { 0.32, 0.48, 0.72, 0.95 },
+    Horde    = { 0.65, 0.26, 0.22, 0.95 },
+    Neutral  = { 0.55, 0.45, 0.28, 0.95 },
+}
+
+local function GetPlayerRaceKey()
+    local raceDisplay, raceFile = UnitRace("player")
+    local rf = string.lower(raceFile or "")
+    local rd = string.lower(raceDisplay or "")
+    if rf == "scourge" or rf == "undead" or rd:find("undead", 1, true) then return "Undead" end
+    if rf == "nightelf" or rd:find("night elf", 1, true) then return "NightElf" end
+    if rf == "skyborne" or rd:find("skyborne", 1, true) or rd:find("zephras", 1, true) then return "Skyborne" end
+    if rf == "human" or rd == "human" then return "Human" end
+    if rf == "dwarf" or rd == "dwarf" then return "Dwarf" end
+    if rf == "gnome" or rd == "gnome" then return "Gnome" end
+    if rf == "orc" or rd == "orc" then return "Orc" end
+    if rf == "tauren" or rd == "tauren" then return "Tauren" end
+    if rf == "troll" or rd == "troll" then return "Troll" end
+    local fac = UnitFactionGroup("player")
+    if fac == "Horde" then return "Horde" end
+    if fac == "Alliance" then return "Human" end
+    return "Skyborne"
+end
+
+local function IsFishingPoleEquipped()
+    local itemID = GetInventoryItemID and GetInventoryItemID("player", 16)
+    if not itemID then return false end
+    local name, _, _, _, _, itemType, itemSubType = ns:SafeGetItemInfo(itemID)
+    if itemSubType and string.lower(itemSubType):find("fishing", 1, true) then return true end
+    if name and string.lower(name):find("fishing pole", 1, true) then return true end
+    return false
+end
+
+local function HasCampBenefitsBuff()
+    local status = ns.GetCampBenefitStatus and ns:GetCampBenefitStatus() or ""
+    return status:find("Camp Benefits Active", 1, true) ~= nil
+end
+
+local function GetZoneBackdropKey()
+    local zone = string.lower(((GetRealZoneText and GetRealZoneText()) or "") .. " " .. ((GetSubZoneText and GetSubZoneText()) or ""))
+    if zone == " " then return nil end
+    for token, key in pairs(ZONE_TO_BACKDROP) do
+        if zone:find(token, 1, true) then
+            return key
+        end
+    end
+    return nil
+end
+
+local function GetTimeOfDayLighting()
+    local h = (GetGameTime and select(1, GetGameTime())) or 12
+    if h >= 5 and h <= 7 then
+        return "Dawn", 1.00, 0.94, 0.88
+    elseif h >= 8 and h <= 17 then
+        return "Day", 1.00, 1.00, 1.00
+    elseif h >= 18 and h <= 20 then
+        return "Dusk", 0.96, 0.89, 0.93
+    else
+        return "Night", 0.85, 0.90, 0.99
+    end
+end
+
+local function BuildCharacterBackdropCycle()
+    local raceKey = GetPlayerRaceKey()
+    local fac = UnitFactionGroup("player") or "Neutral"
+    local list = { "AUTO", "ROTATE" }
+    local seen = {}
+    local function add(k)
+        if k and BACKDROP_DEFS[k] and not seen[k] then
+            seen[k] = true
+            table.insert(list, k)
+        end
+    end
+    -- Player's own race homeland first, then faction hub & Fishing Pier
+    add(raceKey)
+    if fac == "Horde" then
+        add("Horde")
+    elseif fac == "Alliance" then
+        add("Human")
+    else
+        add("Skyborne")
+    end
+    add("Fishing")
+    -- Then same-faction homelands, followed by all remaining scenes
+    for _, k in ipairs(ALL_BACKDROP_ORDER) do
+        if BACKDROP_DEFS[k].faction == fac then add(k) end
+    end
+    for _, k in ipairs(ALL_BACKDROP_ORDER) do
+        add(k)
+    end
+    return list
+end
+
+local function BuildRotatePool()
+    local raceKey = GetPlayerRaceKey()
+    local fac = UnitFactionGroup("player") or "Neutral"
+    local pool = {}
+    local seen = {}
+    local function add(k)
+        if k and BACKDROP_DEFS[k] and not seen[k] then
+            seen[k] = true
+            table.insert(pool, k)
+        end
+    end
+    add(raceKey)
+    if fac == "Horde" then
+        add("Horde")
+    elseif fac == "Alliance" then
+        add("Human")
+    else
+        add("Skyborne")
+    end
+    add("Fishing")
+    for _, k in ipairs(ALL_BACKDROP_ORDER) do
+        if BACKDROP_DEFS[k].faction == fac then add(k) end
+    end
+    return pool
+end
+
 local function FormatDuration(seconds)
     seconds = math.floor(tonumber(seconds) or 0)
     local d = math.floor(seconds / 86400)
@@ -134,6 +294,19 @@ local function CreateStatCard(parent, titleText, iconPath, width, height)
     return card
 end
 
+local function ApplyVerticalGradient(tex, r1, g1, b1, a1, r2, g2, b2, a2)
+    tex:SetColorTexture(1, 1, 1, 1)
+    if tex.SetGradient and CreateColor then
+        local ok = pcall(tex.SetGradient, tex, "VERTICAL", CreateColor(r1, g1, b1, a1), CreateColor(r2, g2, b2, a2))
+        if ok then return end
+    end
+    if tex.SetGradientAlpha then
+        local ok = pcall(tex.SetGradientAlpha, tex, "VERTICAL", r1, g1, b1, a1, r2, g2, b2, a2)
+        if ok then return end
+    end
+    tex:SetColorTexture(r1, g1, b1, math.max(a1, a2) * 0.65)
+end
+
 local function BuildHomeTab(parent)
     local f = CreateFrame("Frame", nil, parent)
     f:SetAllPoints()
@@ -141,11 +314,34 @@ local function BuildHomeTab(parent)
     local modelCard = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate")
     modelCard:SetPoint("TOPLEFT", 14, -14)
     modelCard:SetSize(218, 352)
-    ns.UI:ApplyBackdrop(modelCard, { 0.09, 0.08, 0.07, 0.95 }, ns.UI.COLORS.borderSoft, 10)
+    ns.UI:ApplyBackdrop(modelCard, { 0.06, 0.055, 0.05, 0.98 }, ns.UI.COLORS.borderSoft, 10)
+
+    local backdropTex = modelCard:CreateTexture(nil, "BACKGROUND", nil, 0)
+    backdropTex:SetPoint("TOPLEFT", 4, -4)
+    backdropTex:SetPoint("BOTTOMRIGHT", -4, 4)
+    backdropTex:SetTexCoord(0, 1, 0, 1)
+
+    local atmosGlow = modelCard:CreateTexture(nil, "BACKGROUND", nil, 1)
+    atmosGlow:SetPoint("BOTTOMLEFT", 4, 4)
+    atmosGlow:SetPoint("BOTTOMRIGHT", -4, 4)
+    atmosGlow:SetHeight(140)
+    atmosGlow:SetBlendMode("ADD")
+    atmosGlow:Hide()
+
+    local bottomScrim = modelCard:CreateTexture(nil, "BORDER", nil, 1)
+    bottomScrim:SetPoint("BOTTOMLEFT", 4, 4)
+    bottomScrim:SetPoint("BOTTOMRIGHT", -4, 4)
+    bottomScrim:SetHeight(38)
+    ApplyVerticalGradient(bottomScrim, 0.04, 0.035, 0.03, 0.88, 0.04, 0.035, 0.03, 0.0)
+
+    local factionAccent = modelCard:CreateTexture(nil, "OVERLAY")
+    factionAccent:SetPoint("TOPLEFT", 5, -5)
+    factionAccent:SetPoint("TOPRIGHT", -5, -5)
+    factionAccent:SetHeight(2)
 
     local model = CreateFrame("PlayerModel", nil, modelCard)
-    model:SetPoint("TOPLEFT", 8, -8)
-    model:SetPoint("BOTTOMRIGHT", -8, 28)
+    model:SetPoint("TOPLEFT", 6, -7)
+    model:SetPoint("BOTTOMRIGHT", -6, 26)
     model:SetUnit("player")
 
     local facing = 0
@@ -166,9 +362,188 @@ local function BuildHomeTab(parent)
     model:SetScript("OnMouseUp", function(self) self:SetScript("OnUpdate", nil) end)
     model:SetScript("OnHide", function(self) self:SetScript("OnUpdate", nil) end)
 
-    local dragHint = modelCard:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    dragHint:SetPoint("BOTTOM", 0, 10)
-    dragHint:SetText("Drag to rotate")
+    -- Portrait backdrop switcher bar along the bottom edge
+    local ctrlBar = CreateFrame("Frame", nil, modelCard)
+    ctrlBar:SetPoint("BOTTOMLEFT", 6, 5)
+    ctrlBar:SetPoint("BOTTOMRIGHT", -6, 5)
+    ctrlBar:SetHeight(20)
+    ctrlBar:SetFrameLevel((model:GetFrameLevel() or 2) + 5)
+
+    local function MakeNavArrow(glyph, point)
+        local b = CreateFrame("Button", nil, ctrlBar)
+        b:SetSize(20, 18)
+        b:SetPoint(point, 0, 0)
+        b.bg = b:CreateTexture(nil, "BACKGROUND")
+        b.bg:SetAllPoints()
+        b.bg:SetColorTexture(0, 0, 0, 0)
+        b.txt = b:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+        b.txt:SetPoint("CENTER")
+        b.txt:SetText(glyph)
+        b.txt:SetTextColor(0.85, 0.74, 0.42)
+        b:SetScript("OnEnter", function(self)
+            self.bg:SetColorTexture(0.24, 0.19, 0.11, 0.85)
+            self.txt:SetTextColor(1, 0.9, 0.55)
+        end)
+        b:SetScript("OnLeave", function(self)
+            self.bg:SetColorTexture(0, 0, 0, 0)
+            self.txt:SetTextColor(0.85, 0.74, 0.42)
+        end)
+        return b
+    end
+
+    local prevBgBtn = MakeNavArrow("<", "LEFT")
+    local nextBgBtn = MakeNavArrow(">", "RIGHT")
+
+    local bgLabelBtn = CreateFrame("Button", nil, ctrlBar)
+    bgLabelBtn:SetPoint("LEFT", prevBgBtn, "RIGHT", 2, 0)
+    bgLabelBtn:SetPoint("RIGHT", nextBgBtn, "LEFT", -2, 0)
+    bgLabelBtn:SetHeight(18)
+    bgLabelBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    local bgLabel = bgLabelBtn:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    bgLabel:SetAllPoints()
+    bgLabel:SetJustifyH("CENTER")
+    bgLabel:SetWordWrap(false)
+
+    local activeBackdropInfo = { mode = "AUTO", key = "Human", reason = "Race Homeland", tod = "Day" }
+    local lastRotateTick = -1
+
+    local function UpdateBackdrop(advanceRotate)
+        if not JimJimCharDB then JimJimCharDB = {} end
+        local mode = JimJimCharDB.homeBackdropMode or "AUTO"
+        local fac = UnitFactionGroup("player") or "Neutral"
+        local accent = FACTION_ACCENT[fac] or FACTION_ACCENT.Neutral
+        local border = FACTION_BORDER[fac] or FACTION_BORDER.Neutral
+        factionAccent:SetColorTexture(unpack(accent))
+        ns.UI:SetBackdropColors(modelCard, { 0.06, 0.055, 0.05, 0.98 }, border)
+
+        local chosenKey = nil
+        local reason = ""
+        local showCampGlow = false
+        local showRestGlow = false
+
+        if mode == "AUTO" then
+            local hasCamp = HasCampBenefitsBuff()
+            local isRest = IsResting and IsResting()
+            if IsFishingPoleEquipped() then
+                chosenKey = "Fishing"
+                reason = "Fishing pole equipped"
+            else
+                local zoneKey = GetZoneBackdropKey()
+                if zoneKey and BACKDROP_DEFS[zoneKey] then
+                    chosenKey = zoneKey
+                    reason = "Current zone"
+                else
+                    chosenKey = GetPlayerRaceKey()
+                    reason = "Race homeland"
+                end
+                if hasCamp then
+                    showCampGlow = true
+                    reason = reason .. " + Campfire glow"
+                elseif isRest then
+                    showRestGlow = true
+                    reason = reason .. " + Rested glow"
+                end
+            end
+        elseif mode == "ROTATE" then
+            local pool = BuildRotatePool()
+            local idx = tonumber(JimJimCharDB.homeBackdropRotateIdx) or 1
+            local now = (GetTime and GetTime()) or 0
+            if advanceRotate and (now - lastRotateTick) > 0.25 then
+                idx = (idx % math.max(#pool, 1)) + 1
+                JimJimCharDB.homeBackdropRotateIdx = idx
+                lastRotateTick = now
+            else
+                if idx < 1 or idx > #pool then idx = 1 end
+            end
+            chosenKey = pool[idx] or GetPlayerRaceKey()
+            reason = string.format("Auto-Rotate (%d/%d)", idx, #pool)
+        elseif BACKDROP_DEFS[mode] then
+            chosenKey = mode
+            reason = "Pinned scene"
+        else
+            mode = "AUTO"
+            JimJimCharDB.homeBackdropMode = "AUTO"
+            chosenKey = GetPlayerRaceKey()
+            reason = "Race homeland"
+        end
+
+        local def = BACKDROP_DEFS[chosenKey] or BACKDROP_DEFS.Human
+        backdropTex:SetTexture(def.tex)
+
+        local todName, tr, tg, tb = GetTimeOfDayLighting()
+        if showCampGlow then
+            tr = math.min(1, tr * 1.05)
+            tg = tg * 0.94
+            tb = tb * 0.84
+            ApplyVerticalGradient(atmosGlow, 1.0, 0.48, 0.12, 0.34, 1.0, 0.48, 0.12, 0.0)
+            atmosGlow:Show()
+        elseif showRestGlow then
+            tr = math.min(1, tr * 1.03)
+            tg = math.min(1, tg * 0.99)
+            tb = tb * 0.90
+            ApplyVerticalGradient(atmosGlow, 0.98, 0.78, 0.32, 0.18, 0.98, 0.78, 0.32, 0.0)
+            atmosGlow:Show()
+        else
+            atmosGlow:Hide()
+        end
+        backdropTex:SetVertexColor(tr, tg, tb, 1)
+
+        if mode == "AUTO" then
+            bgLabel:SetText("|cffe6c052Auto|r · " .. def.label)
+        elseif mode == "ROTATE" then
+            bgLabel:SetText("|cff66ccffRotate|r · " .. def.label)
+        else
+            bgLabel:SetText(def.label)
+        end
+
+        activeBackdropInfo.mode = mode
+        activeBackdropInfo.key = chosenKey
+        activeBackdropInfo.title = def.title
+        activeBackdropInfo.reason = reason
+        activeBackdropInfo.tod = todName
+    end
+
+    local function StepBackdrop(delta)
+        if not JimJimCharDB then JimJimCharDB = {} end
+        local cycle = BuildCharacterBackdropCycle()
+        local cur = JimJimCharDB.homeBackdropMode or "AUTO"
+        local curIdx = 1
+        for i, k in ipairs(cycle) do
+            if k == cur then curIdx = i; break end
+        end
+        local nextIdx = ((curIdx - 1 + delta) % #cycle) + 1
+        JimJimCharDB.homeBackdropMode = cycle[nextIdx]
+        UpdateBackdrop(cycle[nextIdx] == "ROTATE")
+    end
+
+    prevBgBtn:SetScript("OnClick", function() StepBackdrop(-1) end)
+    nextBgBtn:SetScript("OnClick", function() StepBackdrop(1) end)
+    bgLabelBtn:SetScript("OnClick", function(_, button)
+        if not JimJimCharDB then JimJimCharDB = {} end
+        if button == "RightButton" then
+            if JimJimCharDB.homeBackdropMode == "ROTATE" then
+                UpdateBackdrop(true)
+            else
+                JimJimCharDB.homeBackdropMode = "ROTATE"
+                UpdateBackdrop(true)
+            end
+        else
+            JimJimCharDB.homeBackdropMode = "AUTO"
+            UpdateBackdrop(false)
+        end
+    end)
+    bgLabelBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(activeBackdropInfo.title or "Portrait Backdrop", 1, 0.85, 0.35)
+        GameTooltip:AddLine("Active: " .. (activeBackdropInfo.reason or "") .. "  (" .. (activeBackdropInfo.tod or "Day") .. " lighting)", 0.85, 0.85, 0.85)
+        GameTooltip:AddLine(" ", 1, 1, 1)
+        GameTooltip:AddLine("< / > Arrows: Cycle Auto, Rotate, and all 11 scenes", 0.7, 0.85, 1.0)
+        GameTooltip:AddLine("Left-Click: Dynamic (Auto) mode", 0.7, 0.85, 1.0)
+        GameTooltip:AddLine("Right-Click: Auto-Rotate mode / next scene", 0.7, 0.85, 1.0)
+        GameTooltip:AddLine("Drag Character: Rotate 3D model", 0.6, 0.6, 0.6)
+        GameTooltip:Show()
+    end)
+    bgLabelBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     local header = f:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
     header:SetPoint("TOPLEFT", modelCard, "TOPRIGHT", 16, -2)
@@ -325,9 +700,15 @@ local function BuildHomeTab(parent)
         end)
     end
 
-    local function Refresh()
-        model:SetUnit("player")
-        facing = 0
+    local function Refresh(onTabShow)
+        if onTabShow then
+            model:SetUnit("player")
+            facing = 0
+            if model.SetFacing then model:SetFacing(0) end
+        elseif model and model.RefreshUnit then
+            model:RefreshUnit()
+        end
+        UpdateBackdrop(onTabShow == true)
 
         local playerName = UnitName("player")
         local level = UnitLevel("player") or 1
@@ -435,7 +816,7 @@ local function BuildHomeTab(parent)
     end
 
     Home._refresh = Refresh
-    f:SetScript("OnShow", Refresh)
+    f:SetScript("OnShow", function() Refresh(true) end)
     return f
 end
 
@@ -444,7 +825,7 @@ homeEv:SetScript("OnEvent", function(_, event, unit)
     if not Home._enabled then return end
     if event == "UNIT_AURA" and unit ~= "player" then return end
     if Home._refresh and ns.mainFrame and ns.mainFrame:IsShown() and ns.activeTab == "Home" then
-        Home._refresh()
+        Home._refresh(false)
     end
 end)
 
@@ -455,10 +836,13 @@ function Home:OnEnable()
     homeEv:RegisterEvent("UPDATE_INVENTORY_DURABILITY")
     homeEv:RegisterEvent("SKILL_LINES_CHANGED")
     homeEv:RegisterEvent("UNIT_AURA")
+    homeEv:RegisterEvent("ZONE_CHANGED")
     homeEv:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+    homeEv:RegisterEvent("PLAYER_UPDATE_RESTING")
+    homeEv:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
     homeEv:RegisterEvent("CURRENCY_DISPLAY_UPDATE")
     ns:RegisterTab("Home", BuildHomeTab, function()
-        if Home._refresh then Home._refresh() end
+        if Home._refresh then Home._refresh(true) end
     end)
     if ns.mainFrame and ns.activeTab == "Home" then
         ns:SelectTab("Home")
@@ -471,6 +855,6 @@ end
 
 function ns:OnTimePlayedUpdated()
     if Home._enabled and Home._refresh and ns.mainFrame and ns.mainFrame:IsShown() and ns.activeTab == "Home" then
-        Home._refresh()
+        Home._refresh(false)
     end
 end

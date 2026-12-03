@@ -73,7 +73,7 @@ Launch or `/reload` WoW Forever and make sure **JimJim** is enabled on your AddO
 ## Modules Overview
 
 ### Home
-Displays an interactive 3D character model (drag to rotate) alongside live-updating **Gold** (with session net), **XP & Rested XP**, **Durability**, **Bag Space** (including Waylaid Crate count), **Merchant's Favor & Supply Reputation**, **Camp Benefits** buff status, and **Time Played** cards (click Time Played to query `/played`). Below the cards, JimJim shows live skill bars for your learned professions and clickable **Next Steps** that jump straight to the matching guide.
+Displays an interactive 3D character model (drag to rotate) set against **custom-painted race, faction, and dynamic portrait backdrops** for all 9 WoW Forever races (including **Skyborne / Zephras Isles**), with **Auto** (reacts to your race homeland, capital/zone, equipped fishing pole, Camp Benefits warm campfire glow, Rested glow, and server day/night lighting), **Auto-Rotate**, and `< >` scene selection saved per character. Alongside the portrait sit live-updating **Gold** (with session net), **XP & Rested XP**, **Durability**, **Bag Space** (including Waylaid Crate count), **Merchant's Favor & Supply Reputation**, **Camp Benefits** buff status, and **Time Played** cards (click Time Played to query `/played`), plus clickable profession bars and **Next Steps**.
 
 ### Professions & Suggestions
 **Professions** is organized into **Gathering**, **Crafting**, **Legacy Point Shortcuts**, **Lockpicking**, and **Angler**:

@@ -547,7 +547,7 @@ function ns:InitUI()
 
     local title = header:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     title:SetPoint("LEFT", headerIcon, "RIGHT", 8, 0)
-    title:SetText("|cffe6c052JimJim|r  |cff99907dCompanion Suite|r")
+    title:SetText("|cffe6c052JimJim|r  |cff99907dCrafting Companion|r")
 
     local verText = header:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     verText:SetPoint("RIGHT", -36, 0)

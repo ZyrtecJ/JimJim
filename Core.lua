@@ -1,9 +1,12 @@
 local ADDON_NAME, ns = ...
 
 ns.addonTitle = "JimJim"
-local rawVersion = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON_NAME, "Version")) or "1.0.0"
-if rawVersion == "@project-version@" or rawVersion == "" then
-    rawVersion = "1.0.0-dev"
+local rawVersion = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON_NAME, "Version"))
+    or (GetAddOnMetadata and GetAddOnMetadata(ADDON_NAME, "Version"))
+    or ""
+-- Split the placeholder literal so BigWigsMods/packager does not replace it inside Core.lua
+if rawVersion == ("@" .. "project-version@") or rawVersion == "" then
+    rawVersion = "1.1.0-dev"
 else
     rawVersion = rawVersion:gsub("^[vV]", "")
 end
