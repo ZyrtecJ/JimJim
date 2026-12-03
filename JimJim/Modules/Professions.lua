@@ -1,0 +1,1425 @@
+local _, ns = ...
+
+local Professions = ns:RegisterModule("Professions", {
+    name = "Professions & Farming",
+    description = "1-300 crafting & gathering guides, shopping lists, suggestions, and farming g/hr tracker",
+})
+
+local activeSubTab = "CRAFTING"
+local selectedCraftProf = nil
+local selectedGatherProf = nil
+local selectedStepIndex = nil
+local selectedLockpickIndex = nil
+
+local profFrame, gatheringView, craftingView, lockpickingView, anglerHostView
+local craftStepRows, gatherStepRows, lockpickStepRows, suggRows = {}, {}, {}, {}
+
+local CRAFTING_ORDER = {
+    "Alchemy", "Blacksmithing", "Enchanting", "Engineering",
+    "Leatherworking", "Tailoring", "Cooking", "First Aid",
+}
+local GATHERING_ORDER = { "Mining", "Herbalism", "Skinning", "Fishing" }
+
+local function GetAuctionOrVendorPrice(itemID, itemLink)
+    if AucAdvanced and AucAdvanced.API and AucAdvanced.API.GetMarketValue then
+        local ok, mv = pcall(AucAdvanced.API.GetMarketValue, itemLink or ("item:" .. tostring(itemID)))
+        if ok and mv and mv > 0 then return math.floor(mv) end
+    end
+    if Auctionator and Auctionator.API and Auctionator.API.v1 and Auctionator.API.v1.GetAuctionPriceByItemID then
+        local ok, p = pcall(Auctionator.API.v1.GetAuctionPriceByItemID, "JimJim", itemID)
+        if ok and p and p > 0 then return math.floor(p) end
+    end
+    if C_Item and C_Item.GetItemInfo then
+        local _, _, _, _, _, _, _, _, _, _, sellPrice = C_Item.GetItemInfo(itemID)
+        if sellPrice and sellPrice > 0 then return sellPrice end
+    end
+    return 0
+end
+
+local function SafeGetItemCount(itemID)
+    return (C_Item and C_Item.GetItemCount) and (C_Item.GetItemCount(itemID, true) or 0) or 0
+end
+
+local function SafeGetItemIcon(itemID)
+    return (C_Item and C_Item.GetItemIconByID) and C_Item.GetItemIconByID(itemID) or 134400
+end
+
+local CRAFTING_GUIDES = {
+   ["Blacksmithing"] = {
+        { min = 1,   max = 25,  name = "Rough Sharpening Stone",   qty = 30, source = "BS Apprentice Trainer", mats = { { id = 2835, name = "Rough Stone", qty = 30 } } },
+        { min = 25,  max = 75,  name = "Rough Grinding Stone",     qty = 84, source = "BS Apprentice Trainer", mats = { { id = 2835, name = "Rough Stone", qty = 168 } } },
+        { min = 75,  max = 84,  name = "Coarse Grinding Stone",    qty = 60, source = "BS Journeyman Trainer (keep all 60)", mats = { { id = 2836, name = "Coarse Stone", qty = 120 } } },
+        { min = 84,  max = 95,  name = "Rough Bronze Leggings",    qty = 11, source = "BS Journeyman Trainer", mats = { { id = 2841, name = "Bronze Bar", qty = 66 } } },
+        { min = 95,  max = 100, name = "Patterned Bronze Bracers", qty = 5,  source = "BS Journeyman Trainer", mats = { { id = 2841, name = "Bronze Bar", qty = 25 }, { id = 3478, name = "Coarse Grinding Stone", qty = 10 } } },
+        { min = 100, max = 115, name = "Heavy Grinding Stone",     qty = 30, source = "BS Journeyman Trainer (keep for 185)", mats = { { id = 2838, name = "Heavy Stone", qty = 90 } } },
+        { min = 115, max = 126, name = "Patterned Bronze Bracers", qty = 11, source = "BS Journeyman Trainer", mats = { { id = 2841, name = "Bronze Bar", qty = 55 }, { id = 3478, name = "Coarse Grinding Stone", qty = 22 } } },
+        { min = 126, max = 136, name = "Silvered Bronze Boots",    qty = 10, source = "BS Journeyman Trainer", mats = { { id = 2841, name = "Bronze Bar", qty = 60 }, { id = 2842, name = "Silver Bar", qty = 10 }, { id = 3478, name = "Coarse Grinding Stone", qty = 20 } } },
+        { min = 126, max = 140, name = "Bronze Warhammer (Alt: no Silver)", qty = 14, source = "BS Journeyman Trainer", mats = { { id = 2841, name = "Bronze Bar", qty = 112 }, { id = 3466, name = "Strong Flux", qty = 14 }, { id = 2319, name = "Medium Leather", qty = 14 } } },
+        { min = 136, max = 140, name = "Silvered Bronze Gauntlets",qty = 4,  source = "BS Journeyman Trainer", mats = { { id = 2841, name = "Bronze Bar", qty = 32 }, { id = 2842, name = "Silver Bar", qty = 4 }, { id = 3478, name = "Coarse Grinding Stone", qty = 8 } } },
+        { min = 140, max = 175, name = "Green Iron Bracers",       qty = 40, source = "Expert Trainer (Org / IF) • BS Green Dye Vendor", mats = { { id = 3575, name = "Iron Bar", qty = 240 }, { id = 2605, name = "Green Dye", qty = 40 } } },
+        { min = 175, max = 180, name = "Solid Grinding Stone",     qty = 8,  source = "Expert Trainer (Org / IF) (129x if Mithril Spurs)", mats = { { id = 7912, name = "Solid Stone", qty = 32 } } },
+        { min = 180, max = 185, name = "Solid Sharpening Stone",   qty = 28, source = "Expert Trainer (Org / IF)", mats = { { id = 7912, name = "Solid Stone", qty = 28 } } },
+        { min = 185, max = 195, name = "Golden Scale Bracers",     qty = 15, source = "Expert Trainer (Org / IF) (keep 6 if Alliance Armorsmith)", mats = { { id = 3859, name = "Steel Bar", qty = 75 }, { id = 3486, name = "Heavy Grinding Stone", qty = 30 } } },
+        { min = 195, max = 210, name = "Mithril Plate Pants",      qty = 17, source = "Expert Trainer (Org / IF)", mats = { { id = 3860, name = "Mithril Bar", qty = 204 } } },
+        { min = 210, max = 225, name = "Mithril Spurs",            qty = 15, source = "Plans: Mithril Spurs (AH)", mats = { { id = 3860, name = "Mithril Bar", qty = 60 }, { id = 7966, name = "Solid Grinding Stone", qty = 45 } } },
+        { min = 210, max = 215, name = "Heavy Mithril Axe (Alt: no Plans)", qty = 6, source = "Artisan Trainer (Booty Bay) (keep 2 for Weaponsmith)", mats = { { id = 3860, name = "Mithril Bar", qty = 72 }, { id = 3864, name = "Citrine", qty = 12 }, { id = 7966, name = "Solid Grinding Stone", qty = 6 }, { id = 4234, name = "Heavy Leather", qty = 24 } } },
+        { min = 215, max = 225, name = "Mithril Coif (Alt: no Plans)", qty = 10, source = "Artisan Trainer (Booty Bay) (keep 2 for Armorsmith)", mats = { { id = 3860, name = "Mithril Bar", qty = 100 }, { id = 4338, name = "Mageweave Cloth", qty = 60 } } },
+        { min = 225, max = 235, name = "Dense Sharpening Stone",   qty = 16, source = "Artisan Trainer (Booty Bay)", mats = { { id = 12365, name = "Dense Stone", qty = 16 } } },
+        { min = 235, max = 245, name = "Mithril Spurs",            qty = 28, source = "Plans: Mithril Spurs (AH)", mats = { { id = 3860, name = "Mithril Bar", qty = 112 }, { id = 7966, name = "Solid Grinding Stone", qty = 84 } } },
+        { min = 235, max = 240, name = "Big Black Mace (Alt: no Plans)", qty = 9, source = "Artisan Trainer (Booty Bay)", mats = { { id = 3860, name = "Mithril Bar", qty = 144 }, { id = 7971, name = "Black Pearl", qty = 9 }, { id = 1210, name = "Shadowgem", qty = 36 }, { id = 7966, name = "Solid Grinding Stone", qty = 9 }, { id = 4304, name = "Thick Leather", qty = 18 } } },
+        { min = 235, max = 240, name = "Heavy Mithril Boots (Alt: no Gems)", qty = 11, source = "Artisan Trainer (Booty Bay) (keep 2 for Armorsmith)", mats = { { id = 3860, name = "Mithril Bar", qty = 154 }, { id = 4304, name = "Thick Leather", qty = 44 } } },
+        { min = 240, max = 245, name = "Imperial Plate Belt (No Plans)", qty = 5, source = "Quest: Derotain Mudsipper (Tanaris, Lv 50, +20 Thorium Bar)", mats = { { id = 12359, name = "Thorium Bar", qty = 110 }, { id = 8170, name = "Rugged Leather", qty = 30 }, { id = 7909, name = "Aquamarine", qty = 5 } } },
+        { min = 245, max = 255, name = "Dazzling Mithril Rapier (Plans)", qty = 21, source = "World Drop Plans (AH)", mats = { { id = 3860, name = "Mithril Bar", qty = 294 }, { id = 7909, name = "Aquamarine", qty = 21 }, { id = 1705, name = "Lesser Moonstone", qty = 42 }, { id = 1206, name = "Moss Agate", qty = 42 }, { id = 7966, name = "Solid Grinding Stone", qty = 21 }, { id = 4338, name = "Mageweave Cloth", qty = 42 } } },
+        { min = 245, max = 255, name = "Runed Mithril Hammer (Plans)", qty = 15, source = "World Drop Plans (AH)", mats = { { id = 3860, name = "Mithril Bar", qty = 270 }, { id = 7075, name = "Core of Earth", qty = 30 }, { id = 7966, name = "Solid Grinding Stone", qty = 15 }, { id = 4304, name = "Thick Leather", qty = 60 } } },
+        { min = 245, max = 255, name = "Thorium Bracers (Plans)",  qty = 12, source = "World Drop Plans (AH)", mats = { { id = 12359, name = "Thorium Bar", qty = 144 }, { id = 11184, name = "Blue Power Crystal", qty = 48 } } },
+        { min = 245, max = 255, name = "Thorium Belt (Plans)",     qty = 16, source = "World Drop Plans (AH)", mats = { { id = 12359, name = "Thorium Bar", qty = 192 }, { id = 11186, name = "Red Power Crystal", qty = 64 } } },
+        { min = 245, max = 270, name = "Imperial Plate Bracers",   qty = 27, source = "Quest: Derotain Mudsipper (+20 Thorium Bar; 17x if Plans at 255)", mats = { { id = 12359, name = "Thorium Bar", qty = 540 }, { id = 7910, name = "Star Ruby", qty = 27 } } },
+        { min = 270, max = 290, name = "Radiant Boots (Plans)",    qty = 22, source = "World Drop Plans (AH)", mats = { { id = 12359, name = "Thorium Bar", qty = 308 }, { id = 7077, name = "Heart of Fire", qty = 88 } } },
+        { min = 290, max = 300, name = "Radiant Leggings (Plans)", qty = 10, source = "World Drop Plans (AH)", mats = { { id = 12359, name = "Thorium Bar", qty = 200 }, { id = 7077, name = "Heart of Fire", qty = 40 } } },
+        { min = 270, max = 275, name = "Imperial Plate Bracers (For Thorium Leggings)", qty = 8, source = "Craft 8-11x to reach 275 for Thorium Leggings", mats = { { id = 12359, name = "Thorium Bar", qty = 160 }, { id = 7910, name = "Star Ruby", qty = 8 } } },
+        { min = 275, max = 300, name = "Thorium Leggings (Alt Plan)", qty = 27, source = "World Drop Plans (AH)", mats = { { id = 12359, name = "Thorium Bar", qty = 702 }, { id = 11186, name = "Red Power Crystal", qty = 108 } } },
+        { min = 270, max = 290, name = "Imperial Plate Boots (No Plans)", qty = 20, source = "Quest: Derotain Mudsipper (Tanaris, +40 Thorium Bar)", mats = { { id = 12359, name = "Thorium Bar", qty = 680 }, { id = 7910, name = "Star Ruby", qty = 20 }, { id = 7909, name = "Aquamarine", qty = 20 } } },
+        { min = 290, max = 300, name = "Imperial Plate Leggings (No Plans)", qty = 10, source = "Quest: Derotain Mudsipper (Tanaris, +60 Thorium Bar)", mats = { { id = 12359, name = "Thorium Bar", qty = 440 }, { id = 7910, name = "Star Ruby", qty = 20 } } },
+    },
+    ["Engineering"] = {
+        { min = 1,   max = 35,  name = "Rough Blasting Powder",   qty = 56, source = "ENG Apprentice Trainer (keep all 56)", mats = { { id = 2835, name = "Rough Stone", qty = 56 } } },
+        { min = 35,  max = 55,  name = "Handful of Copper Bolts", qty = 28, source = "ENG Apprentice Trainer (keep all 28)", mats = { { id = 2840, name = "Copper Bar", qty = 28 } } },
+        { min = 55,  max = 56,  name = "Arclight Spanner",        qty = 1,  source = "ENG Apprentice Trainer (keep tool)", mats = { { id = 2840, name = "Copper Bar", qty = 6 } } },
+        { min = 56,  max = 75,  name = "Rough Copper Bomb",       qty = 28, source = "ENG Apprentice Trainer (train Journeyman at 75)", mats = { { id = 2840, name = "Copper Bar", qty = 28 }, { id = 4359, name = "Handful of Copper Bolts", qty = 28 }, { id = 4357, name = "Rough Blasting Powder", qty = 56 }, { id = 2589, name = "Linen Cloth", qty = 28 } } },
+        { min = 75,  max = 95,  name = "Coarse Blasting Powder",  qty = 51, source = "ENG Journeyman Trainer (keep all 51)", mats = { { id = 2836, name = "Coarse Stone", qty = 51 } } },
+        { min = 95,  max = 100, name = "Coarse Dynamite",         qty = 17, source = "ENG Journeyman Trainer", mats = { { id = 4364, name = "Coarse Blasting Powder", qty = 51 }, { id = 2589, name = "Linen Cloth", qty = 17 } } },
+        { min = 100, max = 105, name = "Silver Contact",          qty = 5,  source = "ENG Journeyman Trainer", mats = { { id = 2842, name = "Silver Bar", qty = 5 } } },
+        { min = 100, max = 105, name = "Flying Tiger Goggles (Alt: no Silver)", qty = 5, source = "ENG Journeyman Trainer", mats = { { id = 2318, name = "Light Leather", qty = 30 }, { id = 818, name = "Tigerseye", qty = 10 } } },
+        { min = 105, max = 125, name = "Bronze Tube",             qty = 25, source = "ENG Journeyman Trainer (keep 10)", mats = { { id = 2841, name = "Bronze Bar", qty = 50 }, { id = 2880, name = "Weak Flux", qty = 25 } } },
+        { min = 125, max = 135, name = "Standard Scope",          qty = 10, source = "ENG Journeyman Trainer (or start Heavy Powder)", mats = { { id = 4371, name = "Bronze Tube", qty = 10 }, { id = 1206, name = "Moss Agate", qty = 10 } } },
+        { min = 135, max = 150, name = "Heavy Blasting Powder",   qty = 40, source = "ENG Journeyman Trainer (make 1st; keep 33)", mats = { { id = 2838, name = "Heavy Stone", qty = 40 } } },
+        { min = 135, max = 150, name = "Whirring Bronze Gizmo",   qty = 15, source = "ENG Journeyman Trainer (make 2nd; keep all 15)", mats = { { id = 2841, name = "Bronze Bar", qty = 30 }, { id = 2592, name = "Wool Cloth", qty = 15 } } },
+        { min = 150, max = 160, name = "Bronze Framework",        qty = 15, source = "ENG Expert Trainer (keep all 15)", mats = { { id = 2841, name = "Bronze Bar", qty = 30 }, { id = 2319, name = "Medium Leather", qty = 15 }, { id = 2592, name = "Wool Cloth", qty = 15 } } },
+        { min = 160, max = 175, name = "Explosive Sheep",         qty = 15, source = "ENG Expert Trainer (keep 5 for Goblin Eng)", mats = { { id = 4377, name = "Heavy Blasting Powder", qty = 30 }, { id = 4375, name = "Whirring Bronze Gizmo", qty = 15 }, { id = 4382, name = "Bronze Framework", qty = 15 }, { id = 2592, name = "Wool Cloth", qty = 30 } } },
+        { min = 175, max = 193, name = "Solid Blasting Powder",   qty = 61, source = "ENG Expert Trainer (keep all 61)", mats = { { id = 7912, name = "Solid Stone", qty = 122 } } },
+        { min = 193, max = 195, name = "Gyromatic Micro-Adjustor",qty = 1,  source = "ENG Expert Trainer (make 1st; keep tool)", mats = { { id = 3859, name = "Steel Bar", qty = 4 } } },
+        { min = 193, max = 195, name = "Iron Grenade",            qty = 3,  source = "ENG Expert Trainer (make after Adjustor to 195)", mats = { { id = 3575, name = "Iron Bar", qty = 3 }, { id = 4377, name = "Heavy Blasting Powder", qty = 3 }, { id = 4306, name = "Silk Cloth", qty = 3 } } },
+        { min = 195, max = 200, name = "Mithril Tube",            qty = 6,  source = "ENG Expert Trainer (keep 6 for Gnomish Eng)", mats = { { id = 3860, name = "Mithril Bar", qty = 18 } } },
+        { min = 200, max = 215, name = "Unstable Trigger",        qty = 21, source = "ENG Artisan Trainer (keep 20 for Bombs)", mats = { { id = 3860, name = "Mithril Bar", qty = 21 }, { id = 4338, name = "Mageweave Cloth", qty = 21 }, { id = 10505, name = "Solid Blasting Powder", qty = 21 } } },
+        { min = 215, max = 238, name = "Mithril Casing",          qty = 40, source = "ENG Artisan Trainer (train Artisan at 225; keep 40)", mats = { { id = 3860, name = "Mithril Bar", qty = 120 } } },
+        { min = 238, max = 250, name = "Hi-Explosive Bomb",       qty = 20, source = "ENG Artisan Trainer", mats = { { id = 10561, name = "Mithril Casing", qty = 40 }, { id = 10560, name = "Unstable Trigger", qty = 20 }, { id = 10505, name = "Solid Blasting Powder", qty = 40 } } },
+        { min = 250, max = 260, name = "Dense Blasting Powder",   qty = 44, source = "ENG Artisan Trainer (keep for Grenades/Shells)", mats = { { id = 12365, name = "Dense Stone", qty = 88 } } },
+        { min = 260, max = 280, name = "Thorium Widget",          qty = 20, source = "Vendor: Sovik (Org) / Gearcutter (IF)", mats = { { id = 12359, name = "Thorium Bar", qty = 60 }, { id = 14047, name = "Runecloth", qty = 20 } } },
+        { min = 260, max = 280, name = "Thorium Grenade (PvP Alt: +10x Widget)", qty = 10, source = "Vendor: Sovik (Org) / Gearcutter (IF)", mats = { { id = 15994, name = "Thorium Widget", qty = 10 }, { id = 12359, name = "Thorium Bar", qty = 30 }, { id = 15992, name = "Dense Blasting Powder", qty = 30 }, { id = 14047, name = "Runecloth", qty = 30 } } },
+        { min = 280, max = 286, name = "Thorium Widget",          qty = 8,  source = "Vendor: Sovik (Org) / Gearcutter (IF)", mats = { { id = 12359, name = "Thorium Bar", qty = 24 }, { id = 14047, name = "Runecloth", qty = 8 } } },
+        { min = 286, max = 300, name = "Thorium Tube",            qty = 15, source = "Vendor BoP: Xizzer (WS) / Kor'gar (Riverglades)", mats = { { id = 12359, name = "Thorium Bar", qty = 90 } } },
+        { min = 286, max = 300, name = "Thorium Shells (World Drop Alt)", qty = 14, source = "World Drop Schematic (AH)", mats = { { id = 12359, name = "Thorium Bar", qty = 28 }, { id = 15992, name = "Dense Blasting Powder", qty = 14 } } },
+    },
+    ["Tailoring"] = {
+        { min = 1,   max = 30,  name = "Bolt of Linen Cloth",              qty = 30, source = "TAILOR Apprentice Trainer (keep all 30)", mats = { { id = 2589, name = "Linen Cloth", qty = 60 } } },
+        { min = 30,  max = 55,  name = "Linen Belt",                       qty = 28, source = "TAILOR Apprentice Trainer", mats = { { id = 2996, name = "Bolt of Linen Cloth", qty = 28 }, { id = 2320, name = "Coarse Thread", qty = 28 } } },
+        { min = 55,  max = 80,  name = "Bolt of Woolen Cloth",             qty = 37, source = "TAILOR Journeyman Trainer (learn Journeyman first!)", mats = { { id = 2592, name = "Wool Cloth", qty = 111 } } },
+        { min = 80,  max = 95,  name = "Woolen Cape",                      qty = 22, source = "TAILOR Journeyman Trainer", mats = { { id = 2997, name = "Bolt of Woolen Cloth", qty = 22 }, { id = 2321, name = "Fine Thread", qty = 22 } } },
+        { min = 95,  max = 100, name = "Double-stitched Woolen Shoulders", qty = 5,  source = "TAILOR Journeyman Trainer", mats = { { id = 2997, name = "Bolt of Woolen Cloth", qty = 15 }, { id = 2321, name = "Fine Thread", qty = 10 } } },
+        { min = 100, max = 120, name = "Bolt of Silk Cloth",               qty = 55, source = "TAILOR Journeyman Trainer (need 203 bolts by 185)", mats = { { id = 4306, name = "Silk Cloth", qty = 220 } } },
+        { min = 120, max = 125, name = "Azure Silk Hood",                  qty = 5,  source = "TAILOR Journeyman Trainer", mats = { { id = 4305, name = "Bolt of Silk Cloth", qty = 10 }, { id = 6260, name = "Blue Dye", qty = 10 }, { id = 2321, name = "Fine Thread", qty = 5 } } },
+        { min = 125, max = 140, name = "Small Silk Pack",                  qty = 15, source = "TAILOR Journeyman Trainer", mats = { { id = 4305, name = "Bolt of Silk Cloth", qty = 45 }, { id = 4234, name = "Heavy Leather", qty = 30 }, { id = 2321, name = "Fine Thread", qty = 45 } } },
+        { min = 140, max = 150, name = "Bolt of Mageweave",                qty = 23, source = "TAILOR Expert Trainer (need 144 bolts by 225)", mats = { { id = 4338, name = "Mageweave Cloth", qty = 115 } } },
+        { min = 150, max = 171, name = "Crimson Silk Vest",                qty = 21, source = "TAILOR Expert Trainer (learn Expert at 150!)", mats = { { id = 4305, name = "Bolt of Silk Cloth", qty = 84 }, { id = 2604, name = "Red Dye", qty = 42 }, { id = 2321, name = "Fine Thread", qty = 42 } } },
+        { min = 171, max = 185, name = "Crimson Silk Pantaloons",          qty = 16, source = "TAILOR Expert Trainer", mats = { { id = 4305, name = "Bolt of Silk Cloth", qty = 64 }, { id = 2604, name = "Red Dye", qty = 32 }, { id = 4291, name = "Silken Thread", qty = 32 } } },
+        { min = 185, max = 200, name = "Black Mageweave Leggings",         qty = 22, source = "TAILOR Expert Trainer", mats = { { id = 4339, name = "Bolt of Mageweave", qty = 44 }, { id = 4291, name = "Silken Thread", qty = 66 } } },
+        { min = 200, max = 205, name = "Black Mageweave Shoulders",        qty = 5,  source = "TAILOR Artisan Trainer", mats = { { id = 4339, name = "Bolt of Mageweave", qty = 15 }, { id = 8343, name = "Heavy Silken Thread", qty = 10 } } },
+        { min = 205, max = 215, name = "Bolt of Runecloth",                qty = 23, source = "TAILOR Artisan Trainer (need 311 bolts by 280)", mats = { { id = 14047, name = "Runecloth", qty = 115 } } },
+        { min = 215, max = 225, name = "Red Mageweave Bag",                qty = 17, source = "TAILOR Artisan Trainer", mats = { { id = 4339, name = "Bolt of Mageweave", qty = 85 }, { id = 2604, name = "Red Dye", qty = 34 }, { id = 8343, name = "Heavy Silken Thread", qty = 34 } } },
+        { min = 215, max = 225, name = "Runecloth Belt (Alt: no Bags)",    qty = 10, source = "TAILOR Artisan Trainer", mats = { { id = 14048, name = "Bolt of Runecloth", qty = 30 }, { id = 14341, name = "Rune Thread", qty = 10 } } },
+        { min = 225, max = 240, name = "Runecloth Belt",                   qty = 24, source = "TAILOR Artisan Trainer (learn Artisan at 225!)", mats = { { id = 14048, name = "Bolt of Runecloth", qty = 72 }, { id = 14341, name = "Rune Thread", qty = 24 } } },
+        { min = 240, max = 250, name = "Runecloth Gloves",                 qty = 11, source = "Vendor BoP: Qia (Everlook bank, Winterspring)", mats = { { id = 14048, name = "Bolt of Runecloth", qty = 44 }, { id = 8170, name = "Rugged Leather", qty = 44 }, { id = 14341, name = "Rune Thread", qty = 11 } } },
+        { min = 240, max = 250, name = "Brightcloth Cloak (Alt: Plan)",    qty = 11, source = "Pattern: Brightcloth Cloak (AH)", mats = { { id = 14048, name = "Bolt of Runecloth", qty = 44 }, { id = 3577, name = "Gold Bar", qty = 22 }, { id = 14341, name = "Rune Thread", qty = 11 } } },
+        { min = 250, max = 280, name = "Runecloth Cuffs",                  qty = 39, source = "TAILOR Runecloth Cuffs Source", mats = { { id = 14048, name = "Bolt of Runecloth", qty = 195 }, { id = 14227, name = "Ironweb Spider Silk", qty = 39 }, { id = 14341, name = "Rune Thread", qty = 39 } } },
+        { min = 250, max = 260, name = "Runecloth Gloves (Alt: no Cuffs)", qty = 19, source = "Vendor BoP: Qia (Winterspring)", mats = { { id = 14048, name = "Bolt of Runecloth", qty = 76 }, { id = 8170, name = "Rugged Leather", qty = 76 }, { id = 14341, name = "Rune Thread", qty = 19 } } },
+        { min = 260, max = 280, name = "Runecloth Shoulders (Alt: no Cuffs)", qty = 21, source = "World Drop Pattern (AH)", mats = { { id = 14048, name = "Bolt of Runecloth", qty = 147 }, { id = 14227, name = "Ironweb Spider Silk", qty = 42 }, { id = 8170, name = "Rugged Leather", qty = 84 }, { id = 14341, name = "Rune Thread", qty = 21 } } },
+        { min = 280, max = 300, name = "Runecloth Shoulders",              qty = 58, source = "World Drop Pattern (AH)", mats = { { id = 14048, name = "Bolt of Runecloth", qty = 406 }, { id = 14227, name = "Ironweb Spider Silk", qty = 116 }, { id = 8170, name = "Rugged Leather", qty = 232 }, { id = 14341, name = "Rune Thread", qty = 58 } } },
+        { min = 280, max = 300, name = "Wizardweave Turban (Alt: Rare)",   qty = 58, source = "Rare World Drop Pattern (AH)", mats = { { id = 14048, name = "Bolt of Runecloth", qty = 348 }, { id = 11176, name = "Dream Dust", qty = 232 }, { id = 7910, name = "Star Ruby", qty = 58 }, { id = 14341, name = "Rune Thread", qty = 58 } } },
+        { min = 285, max = 290, name = "Swarmtender's / Venomspew Gloves (Loom Alt)", qty = 5, source = "Vendor: Mishta (Silithus - CC Friendly, needs Loom)", mats = { { id = 14048, name = "Bolt of Runecloth", qty = 20 }, { id = 14343, name = "Small Brilliant Shard", qty = 5 }, { id = 7080, name = "Essence of Water", qty = 15 }, { id = 14341, name = "Rune Thread", qty = 30 } } },
+        { min = 290, max = 295, name = "Swarmtender's / Venomspew Cord (Loom Alt)",   qty = 5, source = "Vendor: Mishta (Silithus - CC Honored, needs Loom)", mats = { { id = 14048, name = "Bolt of Runecloth", qty = 30 }, { id = 14343, name = "Small Brilliant Shard", qty = 5 }, { id = 7080, name = "Essence of Water", qty = 15 }, { id = 14341, name = "Rune Thread", qty = 30 } } },
+        { min = 295, max = 300, name = "Swarmtender's / Venomspew Footpads (Loom Alt)",qty = 18,source = "Vendor: Mishta (Silithus - CC Honored, needs Loom)", mats = { { id = 14048, name = "Bolt of Runecloth", qty = 90 }, { id = 14343, name = "Small Brilliant Shard", qty = 18 }, { id = 7080, name = "Essence of Water", qty = 54 }, { id = 14341, name = "Rune Thread", qty = 108 } } },
+    },
+    ["Leatherworking"] = {
+        { min = 1,   max = 30,  name = "Light Leather",                  qty = 35, source = "LW Apprentice Trainer", mats = { { id = 2934, name = "Ruined Leather Scraps", qty = 105 } } },
+        { min = 30,  max = 40,  name = "Cured Light Hide",               qty = 10, source = "LW Apprentice Trainer (keep all 10)", mats = { { id = 783, name = "Light Hide", qty = 10 }, { id = 4289, name = "Salt", qty = 10 } } },
+        { min = 30,  max = 40,  name = "Light Armor Kit (Alt: no Hides)",qty = 14, source = "LW Apprentice Trainer", mats = { { id = 2318, name = "Light Leather", qty = 14 } } },
+        { min = 40,  max = 70,  name = "Embossed Leather Gloves",        qty = 30, source = "LW Apprentice Trainer", mats = { { id = 2318, name = "Light Leather", qty = 90 }, { id = 2320, name = "Coarse Thread", qty = 60 } } },
+        { min = 70,  max = 80,  name = "Embossed Leather Pants",         qty = 10, source = "LW Journeyman Trainer (learn Journeyman first!)", mats = { { id = 4231, name = "Cured Light Hide", qty = 10 }, { id = 2318, name = "Light Leather", qty = 60 }, { id = 2320, name = "Coarse Thread", qty = 20 } } },
+        { min = 70,  max = 80,  name = "Embossed Leather Gloves (Alt: no Hides)", qty = 14, source = "LW Journeyman Trainer", mats = { { id = 2318, name = "Light Leather", qty = 42 }, { id = 2320, name = "Coarse Thread", qty = 28 } } },
+        { min = 80,  max = 95,  name = "Cured Medium Hide",              qty = 20, source = "LW Journeyman Trainer (keep all 20)", mats = { { id = 4232, name = "Medium Hide", qty = 20 }, { id = 4289, name = "Salt", qty = 20 } } },
+        { min = 80,  max = 95,  name = "Fine Leather Belt (Alt: no Hides)", qty = 19, source = "LW Journeyman Trainer", mats = { { id = 2318, name = "Light Leather", qty = 114 }, { id = 2320, name = "Coarse Thread", qty = 38 } } },
+        { min = 95,  max = 105, name = "Fine Leather Belt",              qty = 22, source = "LW Journeyman Trainer (keep 20 for Dark Belts)", mats = { { id = 2318, name = "Light Leather", qty = 132 }, { id = 2320, name = "Coarse Thread", qty = 44 } } },
+        { min = 105, max = 125, name = "Dark Leather Belt",              qty = 20, source = "LW Journeyman Trainer", mats = { { id = 4246, name = "Fine Leather Belt", qty = 20 }, { id = 4233, name = "Cured Medium Hide", qty = 20 }, { id = 2321, name = "Fine Thread", qty = 40 }, { id = 4340, name = "Gray Dye", qty = 20 } } },
+        { min = 105, max = 120, name = "Dark Leather Pants (Alt: no Hides)", qty = 16, source = "LW Journeyman Trainer", mats = { { id = 2319, name = "Medium Leather", qty = 192 }, { id = 4340, name = "Gray Dye", qty = 16 }, { id = 2321, name = "Fine Thread", qty = 16 } } },
+        { min = 120, max = 125, name = "Hillman's Leather Gloves (Alt: no Hides)", qty = 5, source = "LW Journeyman Trainer", mats = { { id = 2319, name = "Medium Leather", qty = 70 }, { id = 2321, name = "Fine Thread", qty = 20 } } },
+        { min = 125, max = 130, name = "Heavy Leather",                  qty = 8,  source = "LW Journeyman Trainer (keep for 150)", mats = { { id = 2319, name = "Medium Leather", qty = 40 } } },
+        { min = 130, max = 143, name = "Cured Heavy Hide",               qty = 25, source = "LW Journeyman Trainer (keep all 25)", mats = { { id = 4235, name = "Heavy Hide", qty = 25 }, { id = 4289, name = "Salt", qty = 75 } } },
+        { min = 130, max = 150, name = "Hillman's Leather Gloves (Alt: no Hides)", qty = 21, source = "LW Journeyman Trainer", mats = { { id = 2319, name = "Medium Leather", qty = 294 }, { id = 2321, name = "Fine Thread", qty = 84 } } },
+        { min = 143, max = 150, name = "Hillman's Leather Gloves",       qty = 8,  source = "LW Journeyman Trainer (or Mystic/Forceful Kits: Mahu / Saenorion)", mats = { { id = 2319, name = "Medium Leather", qty = 112 }, { id = 2321, name = "Fine Thread", qty = 32 } } },
+        { min = 150, max = 165, name = "Barbaric Shoulders",             qty = 15, source = "LW Expert Trainer (learn Expert at 150!)", mats = { { id = 4234, name = "Heavy Leather", qty = 120 }, { id = 4236, name = "Cured Heavy Hide", qty = 15 }, { id = 2321, name = "Fine Thread", qty = 30 } } },
+        { min = 150, max = 165, name = "Barbaric Leggings (Alt: no Hides)", qty = 15, source = "Vendor BoP: Jandia / Lardan", mats = { { id = 4234, name = "Heavy Leather", qty = 150 }, { id = 1206, name = "Moss Agate", qty = 15 }, { id = 2321, name = "Fine Thread", qty = 30 } } },
+        { min = 165, max = 175, name = "Guardian Gloves",                qty = 10, source = "LW Expert Trainer (or Barbaric Harness if no Hides)", mats = { { id = 4234, name = "Heavy Leather", qty = 40 }, { id = 4236, name = "Cured Heavy Hide", qty = 10 }, { id = 4291, name = "Silken Thread", qty = 10 } } },
+        { min = 175, max = 185, name = "Barbaric Harness",               qty = 10, source = "LW Expert Trainer", mats = { { id = 4234, name = "Heavy Leather", qty = 140 }, { id = 2321, name = "Fine Thread", qty = 20 }, { id = 7071, name = "Iron Buckle", qty = 10 } } },
+        { min = 175, max = 185, name = "Thick Armor Kit (Alt: no Buckles)", qty = 10, source = "LW Expert Trainer", mats = { { id = 4304, name = "Thick Leather", qty = 50 }, { id = 4291, name = "Silken Thread", qty = 10 } } },
+        { min = 185, max = 205, name = "Nightscape Headband",            qty = 22, source = "LW Expert Trainer", mats = { { id = 4304, name = "Thick Leather", qty = 110 }, { id = 4291, name = "Silken Thread", qty = 44 } } },
+        { min = 205, max = 235, name = "Nightscape Pants",               qty = 36, source = "LW Artisan Trainer (learn Artisan at 225!)", mats = { { id = 4304, name = "Thick Leather", qty = 504 }, { id = 4291, name = "Silken Thread", qty = 144 } } },
+        { min = 235, max = 265, name = "Wicked Leather Gauntlets",       qty = 36, source = "Vendor BoP: Werg (Tirisfal) / Leonard (WPL)", mats = { { id = 8170, name = "Rugged Leather", qty = 288 }, { id = 2325, name = "Black Dye", qty = 36 }, { id = 14341, name = "Rune Thread", qty = 36 } } },
+        { min = 235, max = 265, name = "Blue Suede Shoes (Alt Plan)",    qty = 36, source = "World Drop Pattern (AH)", mats = { { id = 8170, name = "Rugged Leather", qty = 288 }, { id = 6260, name = "Blue Dye", qty = 36 }, { id = 14341, name = "Rune Thread", qty = 36 } } },
+        { min = 240, max = 265, name = "Tooled Leather Boots (Alt Plan)",qty = 27, source = "World Drop Pattern (AH - craft 5x Gauntlets 235-240 first)", mats = { { id = 8170, name = "Rugged Leather", qty = 216 }, { id = 6261, name = "Orange Dye", qty = 27 }, { id = 14341, name = "Rune Thread", qty = 27 } } },
+        { min = 255, max = 265, name = "Wicked Leather Headband (Alt Plan)", qty = 10, source = "World Drop Pattern (AH - craft 20x Gauntlets 235-255 first)", mats = { { id = 8170, name = "Rugged Leather", qty = 120 }, { id = 2325, name = "Black Dye", qty = 10 }, { id = 14341, name = "Rune Thread", qty = 10 } } },
+        { min = 265, max = 300, name = "Runic Leather Headband",         qty = 49, source = "Vendor BoP: Jase Farlane (Light's Hope, EPL)", mats = { { id = 8170, name = "Rugged Leather", qty = 686 }, { id = 14047, name = "Runecloth", qty = 490 }, { id = 14341, name = "Rune Thread", qty = 49 } } },
+        { min = 265, max = 290, name = "Blue Suede Shoulders (Alt Plan)",qty = 31, source = "World Drop Pattern (AH - then 27x Runic Headband 290-300)", mats = { { id = 8170, name = "Rugged Leather", qty = 310 }, { id = 6260, name = "Blue Dye", qty = 62 }, { id = 14341, name = "Rune Thread", qty = 31 } } },
+        { min = 270, max = 300, name = "Tooled Leather Bracers (Alt Plan)", qty = 36, source = "World Drop Pattern (AH - craft 5x Runic Headband 265-270 first)", mats = { { id = 8170, name = "Rugged Leather", qty = 360 }, { id = 6261, name = "Orange Dye", qty = 36 }, { id = 14341, name = "Rune Thread", qty = 36 } } },
+        { min = 275, max = 300, name = "Blue Suede Bracers (Alt Plan)",  qty = 27, source = "World Drop Pattern (AH - craft 10x Runic Headband 265-275 first)", mats = { { id = 8170, name = "Rugged Leather", qty = 270 }, { id = 6260, name = "Blue Dye", qty = 27 }, { id = 14341, name = "Rune Thread", qty = 27 } } },
+        { min = 280, max = 300, name = "Blue Suede Hat (Sewing Machine Alt)", qty = 20, source = "Pattern (AH, needs Sewing Machine - 15x Runic Headband 265-280 first)", mats = { { id = 8170, name = "Rugged Leather", qty = 320 }, { id = 6260, name = "Blue Dye", qty = 80 }, { id = 14341, name = "Rune Thread", qty = 20 } } },
+        { min = 295, max = 300, name = "Wicked Leather Belt (Alt Plan)", qty = 7,  source = "World Drop Pattern (AH - craft 36x Runic Headband 265-295 first)", mats = { { id = 8170, name = "Rugged Leather", qty = 98 }, { id = 2325, name = "Black Dye", qty = 14 }, { id = 14341, name = "Rune Thread", qty = 14 } } },
+    },
+    ["Alchemy"] = {
+        { min = 1,   max = 11,  name = "Elixir of Minor Force",        qty = 10, source = "ALCH Apprentice Trainer", mats = { { id = 765, name = "Silverleaf", qty = 10 }, { id = 3371, name = "Empty Vial", qty = 10 } } },
+        { min = 11,  max = 56,  name = "Elixir of Minor Defense",      qty = 45, source = "ALCH Apprentice Trainer", mats = { { id = 765, name = "Silverleaf", qty = 45 }, { id = 2447, name = "Peacebloom", qty = 45 }, { id = 3371, name = "Empty Vial", qty = 45 } } },
+        { min = 56,  max = 70,  name = "Minor Mana Potion",            qty = 15, source = "ALCH Apprentice Trainer", mats = { { id = 785, name = "Mageroyal", qty = 15 }, { id = 2447, name = "Peacebloom", qty = 15 }, { id = 3371, name = "Empty Vial", qty = 15 } } },
+        { min = 70,  max = 90,  name = "Elixir of Minor Fortitude",    qty = 23, source = "ALCH Journeyman Trainer (learn Journeyman first!)", mats = { { id = 2449, name = "Earthroot", qty = 46 }, { id = 2447, name = "Peacebloom", qty = 23 }, { id = 3371, name = "Empty Vial", qty = 23 } } },
+        { min = 70,  max = 90,  name = "Rage Potion (Alt: Limited Supply)", qty = 20, source = "Vendor: Hagrus / Ranik / Xandar", mats = { { id = 5635, name = "Sharp Claw", qty = 20 }, { id = 2450, name = "Briarthorn", qty = 20 }, { id = 3371, name = "Empty Vial", qty = 20 } } },
+        { min = 90,  max = 120, name = "Elixir of Wisdom",             qty = 30, source = "ALCH Journeyman Trainer", mats = { { id = 785, name = "Mageroyal", qty = 30 }, { id = 2450, name = "Briarthorn", qty = 60 }, { id = 3371, name = "Empty Vial", qty = 30 } } },
+        { min = 120, max = 130, name = "Lesser Mana Potion",           qty = 10, source = "ALCH Journeyman Trainer", mats = { { id = 785, name = "Mageroyal", qty = 10 }, { id = 3820, name = "Stranglekelp", qty = 10 }, { id = 3371, name = "Empty Vial", qty = 10 } } },
+        { min = 130, max = 150, name = "Fire Oil",                     qty = 20, source = "ALCH Journeyman Trainer (keep 32 oils)", mats = { { id = 6359, name = "Firefin Snapper", qty = 40 }, { id = 3371, name = "Empty Vial", qty = 20 } } },
+        { min = 150, max = 166, name = "Elixir of Fire Power",         qty = 16, source = "ALCH Expert Trainer (learn Expert at 150!)", mats = { { id = 6371, name = "Fire Oil", qty = 32 }, { id = 3356, name = "Kingsblood", qty = 16 }, { id = 3372, name = "Leaded Vial", qty = 16 } } },
+        { min = 166, max = 195, name = "Mana Potion",                  qty = 35, source = "ALCH Expert Trainer", mats = { { id = 3820, name = "Stranglekelp", qty = 35 }, { id = 3356, name = "Kingsblood", qty = 35 }, { id = 3372, name = "Leaded Vial", qty = 35 } } },
+        { min = 195, max = 225, name = "Nature Protection Potion",     qty = 36, source = "Vendor BoP: Tanaris / Booty Bay / Feralas", mats = { { id = 3357, name = "Liferoot", qty = 36 }, { id = 3820, name = "Stranglekelp", qty = 36 }, { id = 3372, name = "Leaded Vial", qty = 36 } } },
+        { min = 225, max = 235, name = "Nature Protection Potion",     qty = 31, source = "ALCH Artisan Trainer (learn Artisan at 225!)", mats = { { id = 3357, name = "Liferoot", qty = 31 }, { id = 3820, name = "Stranglekelp", qty = 31 }, { id = 3372, name = "Leaded Vial", qty = 31 } } },
+        { min = 225, max = 240, name = "Philosopher's Stone (For Transmutes)", qty = 1, source = "Vendor: Alchemist Pestlezugg (Gadgetzan, Tanaris)", mats = { { id = 3575, name = "Iron Bar", qty = 4 }, { id = 9262, name = "Black Vitriol", qty = 1 }, { id = 8831, name = "Purple Lotus", qty = 4 }, { id = 4625, name = "Firebloom", qty = 4 } } },
+        { min = 235, max = 250, name = "Elixir of Greater Intellect",  qty = 15, source = "ALCH Artisan Trainer", mats = { { id = 8839, name = "Blindweed", qty = 15 }, { id = 3358, name = "Khadgar's Whisker", qty = 15 }, { id = 8925, name = "Crystal Vial", qty = 15 } } },
+        { min = 250, max = 260, name = "Stonescale Oil",               qty = 47, source = "ALCH Artisan Trainer (keep all 94 oils)", mats = { { id = 13422, name = "Stonescale Eel", qty = 47 }, { id = 3372, name = "Leaded Vial", qty = 47 } } },
+        { min = 250, max = 265, name = "Elixir of Greater Intellect (Alt: no Eel)", qty = 21, source = "ALCH Artisan Trainer", mats = { { id = 8839, name = "Blindweed", qty = 21 }, { id = 3358, name = "Khadgar's Whisker", qty = 21 }, { id = 8925, name = "Crystal Vial", qty = 21 } } },
+        { min = 260, max = 265, name = "Elixir of Greater Intellect",  qty = 12, source = "ALCH Artisan Trainer", mats = { { id = 8839, name = "Blindweed", qty = 12 }, { id = 3358, name = "Khadgar's Whisker", qty = 12 }, { id = 8925, name = "Crystal Vial", qty = 12 } } },
+        { min = 265, max = 300, name = "Elixir of Greater Defense",    qty = 44, source = "Recipe: Elixir of Superior Defense: Kor'geld (Org) / Soolie Berryfizz (IF)", mats = { { id = 13423, name = "Stonescale Oil", qty = 88 }, { id = 8838, name = "Sungrass", qty = 44 }, { id = 8925, name = "Crystal Vial", qty = 44 } } },
+        { min = 265, max = 300, name = "Superior Mana Potion (Alt: no Oil)", qty = 55, source = "Vendor: Algernon (UC) / Ulthir (Darnassus)", mats = { { id = 8838, name = "Sungrass", qty = 110 }, { id = 8839, name = "Blindweed", qty = 110 }, { id = 8925, name = "Crystal Vial", qty = 55 } } },
+        { min = 275, max = 275, name = "Recipe: Transmute Arcanite (47hr CD)", qty = 1, source = "Vendor: Alchemist Pestlezugg (Gadgetzan, Tanaris - 5g)", mats = { { id = 12359, name = "Thorium Bar", qty = 1 }, { id = 12363, name = "Arcane Crystal", qty = 1 } } },
+    },
+    ["First Aid"] = {
+        { min = 1,   max = 40,  name = "Linen Bandage",                  qty = 50, source = "FA Trainer", mats = { { id = 2589, name = "Linen Cloth", qty = 50 } } },
+        { min = 40,  max = 75,  name = "Heavy Linen Bandage",            qty = 49, source = "FA Trainer", mats = { { id = 2589, name = "Linen Cloth", qty = 98 } } },
+        { min = 1,   max = 75,  name = "Minor Healing Potion (Alt: Herbs)", qty = 86, source = "FA Trainer", mats = { { id = 2447, name = "Peacebloom", qty = 86 }, { id = 2678, name = "Mild Spices", qty = 86 }, { id = 3371, name = "Empty Vial", qty = 86 } } },
+        { min = 75,  max = 80,  name = "Heavy Linen Bandage",            qty = 16, source = "FA Trainer (learn Journeyman at 75!)", mats = { { id = 2589, name = "Linen Cloth", qty = 32 } } },
+        { min = 80,  max = 90,  name = "Wool Bandage",                   qty = 12, source = "FA Trainer", mats = { { id = 2592, name = "Wool Cloth", qty = 12 } } },
+        { min = 90,  max = 115, name = "Wool Bandage",                   qty = 43, source = "FA Trainer", mats = { { id = 2592, name = "Wool Cloth", qty = 43 } } },
+        { min = 90,  max = 125, name = "Simple Poultice (Alt: Cheaper)", qty = 54, source = "FA Trainer • FA Dalaran Noir Vendor", mats = { { id = 3174, name = "Spider Ichor", qty = 54 }, { id = 2678, name = "Mild Spices", qty = 54 }, { id = 2723, name = "Bottle of Dalaran Noir", qty = 54 } } },
+        { min = 115, max = 150, name = "Heavy Wool Bandage",             qty = 54, source = "FA Trainer (learn Silk Bandage before leaving!)", mats = { { id = 2592, name = "Wool Cloth", qty = 108 } } },
+        { min = 125, max = 150, name = "Healing Potion (Alt: Cheaper)",  qty = 31, source = "FA Trainer (learn Silk Bandage before leaving!)", mats = { { id = 2453, name = "Bruiseweed", qty = 31 }, { id = 2692, name = "Hot Spices", qty = 31 }, { id = 3372, name = "Leaded Vial", qty = 31 } } },
+        { min = 125, max = 150, reqMaxSkill = 225, name = "Expert First Aid - Under Wraps (Unlock 225)", qty = 1, source = "Vendor: Arathi / Dustwallow (buy all 3 books!)", mats = { { id = 16084, name = "Expert First Aid - Under Wraps", qty = 1 }, { id = 16112, name = "Manual: Heavy Silk Bandage", qty = 1 }, { id = 16113, name = "Manual: Mageweave Bandage", qty = 1 } } },
+        { min = 150, max = 180, name = "Silk Bandage",                   qty = 47, source = "FA Trainer + Book: Arathi / Dustwallow", mats = { { id = 4306, name = "Silk Cloth", qty = 47 } } },
+        { min = 180, max = 210, name = "Heavy Silk Bandage",             qty = 47, source = "Manual: Heavy Silk Bandage (Arathi / Dustwallow)", mats = { { id = 4306, name = "Silk Cloth", qty = 94 } } },
+        { min = 210, max = 225, name = "Mageweave Bandage",              qty = 19, source = "Manual: Mageweave Bandage (Arathi / Dustwallow)", mats = { { id = 4338, name = "Mageweave Cloth", qty = 19 } } },
+        { min = 225, max = 225, reqMaxSkill = 300, name = "Artisan Quest: Triage (Unlock 300)", qty = 1, source = "Quest (Lv 35): Theramore / Hammerfall", mats = { { id = 4338, name = "Mageweave Cloth", qty = 89 }, { id = 14047, name = "Runecloth", qty = 71 } } },
+        { min = 225, max = 240, name = "Mageweave Bandage",              qty = 29, source = "Manual: Mageweave Bandage (do Triage at 225 first!)", mats = { { id = 4338, name = "Mageweave Cloth", qty = 29 } } },
+        { min = 240, max = 260, name = "Heavy Mageweave Bandage",        qty = 30, source = "Doctor: Theramore / Hammerfall (talk at 240)", mats = { { id = 4338, name = "Mageweave Cloth", qty = 60 } } },
+        { min = 260, max = 290, name = "Runecloth Bandage",              qty = 47, source = "Doctor: Theramore / Hammerfall (talk at 260)", mats = { { id = 14047, name = "Runecloth", qty = 47 } } },
+        { min = 275, max = 300, name = "Major Healing Potion (Alt)",     qty = 30, source = "FA Major Healing Manual", mats = { { id = 13464, name = "Golden Sansam", qty = 30 }, { id = 3713, name = "Soothing Spices", qty = 90 }, { id = 8925, name = "Crystal Vial", qty = 30 } } },
+        { min = 290, max = 300, name = "Heavy Runecloth Bandage",        qty = 12, source = "Doctor: Theramore / Hammerfall (talk at 290)", mats = { { id = 14047, name = "Runecloth", qty = 24 } } },
+    },
+	["Enchanting"] = {
+        { min = 1,   max = 2,   name = "Runed Copper Rod",                        qty = 1,  source = "ENCH Apprentice Trainer (keep rod)", mats = { { id = 6217, name = "Copper Rod", qty = 1 }, { id = 247786, name = "Mote of Magic", qty = 1 } } },
+        { min = 2,   max = 21,  name = "Enchant Bracer - Inferior Stamina",       qty = 19, source = "ENCH Apprentice Trainer (or Disenchant to 20)", mats = { { id = 247786, name = "Mote of Magic", qty = 19 } } },
+        { min = 21,  max = 70,  name = "Enchant Chest - Inferior Stamina",        qty = 49, source = "ENCH Apprentice Trainer", mats = { { id = 10940, name = "Strange Dust", qty = 49 } } },
+        { min = 21,  max = 70,  name = "Enchant Bracer - Minor Deflect (Alt)",    qty = 49, source = "ENCH Apprentice Trainer", mats = { { id = 10938, name = "Lesser Magic Essence", qty = 49 } } },
+        { min = 70,  max = 85,  name = "Enchant Chest - Inferior Stamina",        qty = 21, source = "ENCH Journeyman Trainer (learn Journeyman first!)", mats = { { id = 10940, name = "Strange Dust", qty = 21 } } },
+        { min = 85,  max = 100, name = "Enchant Bracer - Minor Stamina",          qty = 15, source = "ENCH Journeyman Trainer", mats = { { id = 10940, name = "Strange Dust", qty = 30 } } },
+        { min = 100, max = 109, name = "Enchant Cloak - Minor Protection",        qty = 9,  source = "ENCH Journeyman Trainer", mats = { { id = 10940, name = "Strange Dust", qty = 18 } } },
+        { min = 70,  max = 109, name = "Enchant Chest - Minor Absorption (Alt)",  qty = 49, source = "ENCH Journeyman Trainer (Essence Path)", mats = { { id = 10938, name = "Lesser Magic Essence", qty = 49 } } },
+        { min = 109, max = 110, name = "Runed Silver Rod",                        qty = 1,  source = "ENCH Journeyman Trainer (keep rod)", mats = { { id = 6338, name = "Silver Rod", qty = 1 }, { id = 10940, name = "Strange Dust", qty = 3 }, { id = 10938, name = "Lesser Magic Essence", qty = 4 }, { id = 1210, name = "Shadowgem", qty = 1 } } },
+        { min = 110, max = 130, name = "Enchant Cloak - Minor Protection",        qty = 29, source = "ENCH Journeyman Trainer", mats = { { id = 10940, name = "Strange Dust", qty = 58 } } },
+        { min = 130, max = 150, name = "Enchant Boots - Minor Stamina",           qty = 20, source = "ENCH Journeyman Trainer", mats = { { id = 10940, name = "Strange Dust", qty = 80 } } },
+        { min = 130, max = 150, name = "Enchant Bracer - Lesser Stamina (Alt)",   qty = 20, source = "ENCH Journeyman Trainer (if Soul Dust is cheaper)", mats = { { id = 11083, name = "Soul Dust", qty = 20 } } },
+        { min = 110, max = 125, name = "Greater Magic Wand (Alt: Essence Path)",  qty = 23, source = "ENCH Journeyman Trainer", mats = { { id = 4470, name = "Simple Wood", qty = 23 }, { id = 10938, name = "Lesser Magic Essence", qty = 46 } } },
+        { min = 125, max = 150, name = "Enchant 2H Weapon - Lesser Intellect (Alt)", qty = 37, source = "ENCH 2H Lesser Int Vendor (buy Oil formulas too!)", mats = { { id = 10938, name = "Lesser Magic Essence", qty = 148 } } },
+        { min = 150, max = 151, name = "Runed Golden Rod",                        qty = 1,  source = "ENCH Expert Trainer (learn Expert at 150!)", mats = { { id = 11128, name = "Golden Rod", qty = 1 }, { id = 5500, name = "Iridescent Pearl", qty = 1 }, { id = 11082, name = "Greater Astral Essence", qty = 1 }, { id = 11083, name = "Soul Dust", qty = 1 } } },
+        { min = 151, max = 165, name = "Minor Mana Oil",                          qty = 16, source = "ENCH Capital Oil Vendor", mats = { { id = 11083, name = "Soul Dust", qty = 16 }, { id = 17034, name = "Maple Seed", qty = 32 }, { id = 3372, name = "Leaded Vial", qty = 16 } } },
+        { min = 165, max = 200, name = "Enchant Boots - Lesser Agility",          qty = 44, source = "ENCH Expert Trainer", mats = { { id = 11083, name = "Soul Dust", qty = 44 } } },
+        { min = 185, max = 200, name = "Enchant Bracer - Strength (Alt)",         qty = 15, source = "ENCH Expert Trainer (if Vision Dust is cheaper)", mats = { { id = 11137, name = "Vision Dust", qty = 15 } } },
+        { min = 200, max = 201, name = "Runed Truesilver Rod",                    qty = 1,  source = "ENCH Expert Trainer (keep rod)", mats = { { id = 11144, name = "Truesilver Rod", qty = 1 }, { id = 7971, name = "Black Pearl", qty = 1 }, { id = 11135, name = "Greater Mystic Essence", qty = 1 }, { id = 11137, name = "Vision Dust", qty = 1 } } },
+        { min = 201, max = 220, name = "Lesser Wizard Oil",                       qty = 25, source = "ENCH Capital Oil Vendor", mats = { { id = 11137, name = "Vision Dust", qty = 25 }, { id = 17035, name = "Stranglethorn Seed", qty = 50 }, { id = 3372, name = "Leaded Vial", qty = 25 } } },
+        { min = 220, max = 225, name = "Enchant Cloak - Greater Defense",         qty = 5,  source = "ENCH Expert Trainer", mats = { { id = 11137, name = "Vision Dust", qty = 5 } } },
+        { min = 225, max = 225, reqMaxSkill = 300, name = "Artisan Enchanting: Annora in Uldaman", qty = 1, source = "Annora (Uldaman back entrance, Lv 35 - bring ~12g & 50x Vision Dust!)", mats = { { id = 11137, name = "Vision Dust", qty = 50 } } },
+        { min = 225, max = 250, name = "Enchant Gloves - Agility",                qty = 37, source = "Artisan Trainer: Annora (Uldaman - train 230-250 recipes before leaving!)", mats = { { id = 11137, name = "Vision Dust", qty = 37 } } },
+        { min = 250, max = 270, name = "Lesser Mana Oil",                         qty = 26, source = "Vendor Formula: Kania (Silithus inn - buy Wizard Oil formula too!)", mats = { { id = 11176, name = "Dream Dust", qty = 26 }, { id = 8831, name = "Purple Lotus", qty = 26 }, { id = 8925, name = "Crystal Vial", qty = 26 } } },
+        { min = 250, max = 270, name = "Enchant Bracer - Greater Strength (Alt)", qty = 23, source = "Artisan Trainer: Annora (Alt: no Purple Lotus)", mats = { { id = 11176, name = "Dream Dust", qty = 23 }, { id = 11174, name = "Lesser Nether Essence", qty = 46 } } },
+        { min = 270, max = 275, name = "Enchant Shield - Greater Stamina",        qty = 5,  source = "Vendor BoP: Daniel Bartlett (UC) / Mythrin'dir (Darnassus)", mats = { { id = 11176, name = "Dream Dust", qty = 30 } } },
+        { min = 275, max = 295, name = "Wizard Oil",                              qty = 26, source = "Vendor Formula: Kania (Silithus)", mats = { { id = 16204, name = "Illusion Dust", qty = 78 }, { id = 4625, name = "Firebloom", qty = 52 }, { id = 8925, name = "Crystal Vial", qty = 26 } } },
+        { min = 275, max = 295, name = "Enchant Shield - Greater Stamina (Alt)",  qty = 23, source = "Vendor BoP: Daniel Bartlett (UC) / Mythrin'dir (Darnassus)", mats = { { id = 11176, name = "Dream Dust", qty = 138 } } },
+        { min = 295, max = 299, name = "Enchant Shield - Greater Stamina",        qty = 8,  source = "Vendor BoP: Daniel Bartlett (UC) / Mythrin'dir (Darnassus)", mats = { { id = 11176, name = "Dream Dust", qty = 48 } } },
+        { min = 299, max = 300, name = "Runed Arcanite Rod",                      qty = 1,  source = "Vendor BoP: Lorelae Wintersong (Nighthaven, Moonglade)", mats = { { id = 16206, name = "Arcanite Rod", qty = 1 }, { id = 13926, name = "Golden Pearl", qty = 1 }, { id = 16204, name = "Illusion Dust", qty = 10 }, { id = 16203, name = "Greater Eternal Essence", qty = 4 }, { id = 14343, name = "Small Brilliant Shard", qty = 4 }, { id = 14344, name = "Large Brilliant Shard", qty = 2 } } },
+    },
+	["Cooking"] = {
+        { min = 1,   max = 50,  name = "Brilliant Smallfish",     qty = 55, source = "COOK Smallfish Vendor", mats = { { id = 6291, name = "Raw Brilliant Smallfish", qty = 55 } } },
+        { min = 1,   max = 50,  name = "Slitherskin Mackerel (Alt)", qty = 55, source = "COOK Mackerel Vendor", mats = { { id = 6303, name = "Raw Slitherskin Mackerel", qty = 55 } } },
+        { min = 50,  max = 100, name = "Longjaw Mud Snapper",     qty = 55, source = "COOK Snapper Vendor (learn Journeyman at 50!)", mats = { { id = 6289, name = "Raw Longjaw Mud Snapper", qty = 55 } } },
+        { min = 50,  max = 100, name = "Rainbow Fin Albacore (Alt)", qty = 55, source = "COOK Albacore Vendor (learn Journeyman at 50!)", mats = { { id = 6361, name = "Raw Rainbow Fin Albacore", qty = 55 } } },
+        { min = 100, max = 150, name = "Bristle Whisker Catfish", qty = 53, source = "COOK Catfish Vendor", mats = { { id = 6308, name = "Raw Bristle Whisker Catfish", qty = 53 } } },
+        { min = 125, max = 150, reqMaxSkill = 225, name = "Expert Cookbook (Unlock 225)", qty = 1, source = "Vendor: Shandrina (Ashenvale) / Wulan (Desolace)", mats = { { id = 16072, name = "Expert Cookbook", qty = 1 } } },
+        { min = 150, max = 175, name = "Goblin Deviled Clams",    qty = 28, source = "COOK Trainer", mats = { { id = 5504, name = "Tangy Clam Meat", qty = 28 }, { id = 2692, name = "Hot Spices", qty = 28 } } },
+        { min = 175, max = 225, name = "Roast Raptor",            qty = 55, source = "Vendor BoP: Arathi / Dustwallow / STV", mats = { { id = 12184, name = "Raptor Flesh", qty = 55 }, { id = 2692, name = "Hot Spices", qty = 55 } } },
+        { min = 175, max = 225, name = "Mithril Headed Trout (Alt)", qty = 55, source = "COOK Trout Vendor", mats = { { id = 8365, name = "Raw Mithril Head Trout", qty = 55 } } },
+        { min = 225, max = 225, reqMaxSkill = 300, name = "Artisan Quest: Clamlette Surprise", qty = 1, source = "Quest: Dirge Quikcleave (Gadgetzan, Lv 35) • COOK Alterac Swiss Vendor", mats = { { id = 12207, name = "Giant Egg", qty = 12 }, { id = 7974, name = "Zesty Clam Meat", qty = 10 }, { id = 8932, name = "Alterac Swiss", qty = 20 } } },
+        { min = 225, max = 285, name = "Spotted Yellowtail",      qty = 72, source = "Vendor: Gikkix (Steamwheedle Port, Tanaris)", mats = { { id = 4603, name = "Raw Spotted Yellowtail", qty = 72 } } },
+        { min = 225, max = 285, name = "Filet of Redgill (Alt)",  qty = 72, source = "Vendor: Kelsey Yance (Booty Bay, STV)", mats = { { id = 13758, name = "Raw Redgill", qty = 72 } } },
+        { min = 285, max = 300, name = "Nightfin Soup",           qty = 18, source = "Vendor: Gikkix (Steamwheedle Port, Tanaris)", mats = { { id = 13759, name = "Raw Nightfin Snapper", qty = 18 }, { id = 159, name = "Refreshing Spring Water", qty = 18 } } },
+        { min = 285, max = 300, name = "Filet of Redgill (Alt)",  qty = 69, source = "Vendor: Kelsey Yance (Booty Bay, STV)", mats = { { id = 13758, name = "Raw Redgill", qty = 69 } } },
+    },
+}
+
+local GATHERING_GUIDES = {
+    ["Mining"] = {
+        {
+            min = 1, max = 65,
+            name = "Copper Vein (or Smelt 140x Copper Ore to 65)",
+            allianceZones = "Elwynn Forest, Dun Morogh, Teldrassil (fast caves), Zephras Isle",
+            hordeZones    = "Durotar, Mulgore (east cave), Tirisfal Glades, Zephras Isle",
+            allianceTip   = "Trainers: Gelman (SW), Geofram (IF), Kurdram (Auberdine). Buy a Mining Pick! Fast path: Smelt 140x Copper Ore to 65 (keep 70 bars for Bronze).",
+            hordeTip      = "Trainers: Makaru (Org), Brom (UC), Brek (TB), Krunn (Razor Hill). Buy a Mining Pick! Fast path: Smelt 140x Copper Ore to 65 (keep 70 bars for Bronze).",
+        },
+        {
+            min = 65, max = 125,
+            name = "Tin & Silver Veins (or Smelt Tin / Bronze / Silver to 120)",
+            allianceZones = "Wetlands (best cave), Westfall, Ashenvale, Hillsbrad Foothills",
+            hordeZones    = "Silverpine Forest (best cave), Hillsbrad Foothills, The Barrens, Ashenvale, Stonetalon",
+            allianceTip   = "Learn Journeyman Mining at 50! Smelt path: 70x Tin (65-75) -> 70x Bronze (75-105) -> 43x Silver (105-120), then mine to 125 (or +5 Mining enchant to mine Iron at 120).",
+            hordeTip      = "Learn Journeyman Mining at 50! Smelt path: 70x Tin (65-75) -> 70x Bronze (75-105) -> 43x Silver (105-120), then mine to 125 (or +5 Mining enchant to mine Iron at 120).",
+        },
+        {
+            min = 125, max = 175,
+            name = "Iron Deposit (125) & Gold Vein (155)",
+            allianceZones = "Riverglades (best w/ mount), Thousand Needles (safest ~Lv 30), Arathi Highlands, Desolace",
+            hordeZones    = "Riverglades (best w/ mount), Thousand Needles (safest ~Lv 30), Arathi Highlands, Desolace",
+            allianceTip   = "Learn Expert Mining at 125! Smelt path: 20x Smelt Iron (125-138), mine Iron Deposits (138-155), then 25x Smelt Gold (155-175). In Arathi, detour south of Hammerfall if low level.",
+            hordeTip      = "Learn Expert Mining at 125! Smelt path: 20x Smelt Iron (125-138), mine Iron Deposits (138-155), then 25x Smelt Gold (155-175).",
+        },
+        {
+            min = 175, max = 245,
+            name = "Mithril Deposit (175) & Truesilver Deposit (230)",
+            zones = "The Hinterlands, Tanaris",
+            tip   = "Learn Artisan Mining at 200 (before 225)! Skip Jintha'Alor elites in Hinterlands and the 4 silithid caves in Tanaris if below level 60.",
+        },
+        {
+            min = 245, max = 275,
+            name = "Small Thorium Vein (245), Mithril & Truesilver",
+            allianceZones = "Un'Goro Crater, Felwood, Blasted Lands (Lv 60/Stealth; avoid Garrison Armory)",
+            hordeZones    = "Un'Goro Crater, Felwood, Blasted Lands (Lv 60/Stealth recommended)",
+             tip          = "In Un'Goro, skip the southern Gorishi bug cave if low level. In Felwood, the small cave has 2 easy veins; skip Jaedenar Shadow Hold unless you have stealth.",
+        },
+        {
+            min = 275, max = 300,
+            name = "Rich Thorium Vein (275) & Small Thorium Vein",
+            zones = "Un'Goro Crater, Winterspring, Eastern Plaguelands, Burning Steppes",
+            tip   = "Un'Goro outer loop + Rich Thorium is fastest. In EPL, skip Tyr's Hand elites unless geared/stealth. In Winterspring, Yeti cave & Darkwhisper Gorge are great.",
+        },
+    },
+    ["Herbalism"] = {
+        {
+            min = 1, max = 70,
+            name = "Peacebloom (1), Silverleaf (1) & Earthroot (15)",
+            allianceZones = "Elwynn Forest, Dun Morogh, Teldrassil, Zephras Isle",
+            hordeZones    = "Durotar, Mulgore, Tirisfal Glades, Zephras Isle",
+            allianceTip   = "Trainers: Tannysa (SW), Reyna (IF), Firodren (Darn), Pomeroy (Elwynn), Malorne (Dolanaar). Turn on Find Herbs (re-enable after dying)!",
+            hordeTip      = "Trainers: Jandi (Org), Martha (UC), Komin (TB), Mishiki (Sen'jin), Faruza (Brill). Turn on Find Herbs (re-enable after dying)!",
+        },
+        {
+            min = 70, max = 115,
+            name = "Mageroyal (50), Briarthorn (70) & Stranglekelp (85)",
+            allianceZones = "Darkshore (highest density), Loch Modan",
+            hordeZones    = "Silverpine Forest (southern loop), Darkshore",
+            allianceTip   = "Learn Journeyman Herbalism at 50 (starter zone junior trainers cap at 75)! Darkshore has super fast respawns.",
+            hordeTip      = "Learn Journeyman Herbalism at 50 (starter zone junior trainers cap at 75)! Southern Silverpine loop respawns fast enough for small circles.",
+        },
+        {
+            min = 115, max = 170,
+            name = "Bruiseweed (100), Wild Steelbloom (115), Kingsblood (125) & Liferoot (150)",
+            zones = "Hillsbrad Foothills, Stonetalon Mountains",
+            tip   = "Learn Expert Herbalism at 125! In Stonetalon, Area 1 has low Lv 14-15 mobs; Area 3 has more Kingsblood once you hit 125 (+5 Herbalism gloves let you pick Kingsblood at 120).",
+        },
+        {
+            min = 170, max = 205,
+            name = "Kingsblood, Liferoot, Fadeleaf (160), Goldthorn (170) & Khadgar's Whisker (185)",
+            zones = "Stranglethorn Vale, Arathi Highlands",
+            tip   = "Khadgar's Whisker requires 185. Optional: Goldthorn Tea (Cooking 175, taught by Henry Stern in RFD) gives +15 Herbalism skill!",
+        },
+        {
+            min = 205, max = 230,
+            name = "Purple Lotus (210) & Firebloom (205)",
+            zones = "Tanaris, Searing Gorge",
+            tip   = "Learn Artisan Herbalism at 200 BEFORE flying to Tanaris or Searing Gorge (neither zone has a Herbalism trainer)!",
+        },
+        {
+            min = 230, max = 270,
+            name = "Sungrass (230), Purple Lotus, Ghost Mushroom (245) & Golden Sansam (260)",
+            zones = "The Hinterlands",
+            tip   = "Lots of Ghost Mushrooms spawn inside the Skulk Rock cave once you reach Herbalism 245.",
+        },
+        {
+            min = 270, max = 300,
+            name = "Sungrass, Gromsblood (250), Golden Sansam, Dreamfoil (270), Mountain Silversage (280) & Plaguebloom (285)",
+            zones = "Felwood",
+            tip   = "Run a full loop of Felwood from 270 to 300.",
+        },
+    },
+    ["Skinning"] = {
+        {
+            min = 1, max = 75,
+            name = "Starter Zone Beasts (Ruined Scraps & Light Leather)",
+            allianceZones = "Elwynn Forest (Northshire Valley), Dun Morogh, Teldrassil, Zephras Isle",
+            hordeZones    = "Durotar (Valley of Trials), Mulgore, Tirisfal Glades, Zephras Isle",
+            allianceTip   = "Trainers: Maris (SW), Balthus (IF), Eladriel (Darn), Helene (Goldshire), Radnaal (Teldrassil). Buy a Skinning Knife! Skin Young/Timber Wolves (Lv 1-2) in Northshire all the way to 75.",
+            hordeTip      = "Trainers: Thuwd (Org), Killian (UC), Mooranta (TB), Yonn (Mulgore), Rand (Tirisfal). Buy a Skinning Knife! Skin Mottled Boars (Lv 1-2) in Valley of Trials all the way to 75.",
+        },
+        {
+            min = 75, max = 150,
+            name = "Light & Medium Leather Beasts (Lv 16-27)",
+            allianceZones = "Loch Modan (75-130) -> Wetlands: Whelgar's Excavation Site (130-150)",
+            hordeZones    = "The Barrens: Raptor camp west of Northwatch Hold (75-150)",
+            allianceTip   = "Learn Journeyman at 50 & Expert at 125! 75-130: Loch Modan (Elder Mountain Boar, Black Bear Patriarch, Loch Crocolisk Lv 16-17). 130-150: Wetlands (Mottled Scytheclaw & Razormaw Lv 25-27).",
+            hordeTip      = "Learn Journeyman at 50 & Expert at 125 (Dranh at Camp Taurajo trains too)! Skin Sunscale Scytheclaw, Zhevra Charger & Ornery Plainstrider (Lv 16-17 to 80, then Lv 18 to 150).",
+        },
+        {
+            min = 150, max = 225,
+            name = "Heavy & Thick Leather: Foothill Caverns Yetis or Duskwood Worgen",
+            zones = "Hillsbrad Foothills (Foothill Caverns) or Duskwood (Roland's Doom & Rotting Orchard)",
+            tip   = "Hillsbrad: Skin Vicious Gray Bear & Starving Mountain Lion outside cave (150-160), then Cave/Ferocious Yetis (Lv 30-32) inside (160-225). Alt: Duskwood Nightbane Worgen (Lv 26-29, 150-225).",
+        },
+        {
+            min = 225, max = 280,
+            name = "Thick & Rugged Leather: Feral Scar Vale Yetis (Lv 43-46)",
+            allianceZones = "Feralas (Feral Scar Vale yeti cave - south of Feathermoon)",
+            hordeZones    = "Feralas (Feral Scar Vale yeti cave - west of Camp Mojache; Kulleg trains in Mojache)",
+            tip           = "Learn Artisan Skinning at 200 (before 225)! Skin Feral Scar Yeti & Enraged Feral Scar (Lv 43-45) at 225+, and Hulking Feral Scar (Lv 46) from 230 to 280.",
+        },
+        {
+            min = 280, max = 300,
+            name = "Rugged Leather: Un'Goro Crater Dinosaurs (Lv 50-55)",
+            zones = "Un'Goro Crater (Western half from Marshal's Refuge)",
+            tip   = "Kill and skin Diemetradon, Pterrordax, Elder Diemetradon, and Frenzied Pterrordax (Lv 50-55) in western Un'Goro.",
+        },
+    },
+    ["Fishing"] = {
+        {
+            min = 1, max = 75,
+            name = "Starter Zone Lakes & Coastlines (Use Shiny Bauble +25)",
+            allianceZones = "Elwynn Forest (Crystal Lake), Dun Morogh (Iceflow Lake), Teldrassil (Rut'theran), Zephras Isle",
+            hordeZones    = "Durotar (Sen'jin Coast), Mulgore (Stonebull Lake), Tirisfal (Brightwater Lake), Zephras Isle",
+            allianceTip   = "Trainers: Arnold (SW), Grimnur (IF), Astaia (Darn), Lee Brown (Elwynn), Paxton (Dun Morogh), Androl (Teldrassil). Buy a Fishing Pole & Shiny Baubles from the supply vendor next to your trainer!",
+            hordeTip      = "Trainers: Lumak (Org), Armand (UC), Kah (TB), Lau'Tiki (Sen'jin), Uthan (Mulgore), Clyde (Tirisfal). Buy a Fishing Pole & Shiny Baubles from the supply vendor next to your trainer!",
+        },
+        {
+            min = 75, max = 150,
+            name = "Capital Cities & 10-20 Zones (Use Nightcrawlers +50)",
+            allianceZones = "Stormwind City, Ironforge, Darnassus, Loch Modan, Darkshore, Westfall",
+            hordeZones    = "Orgrimmar, Undercity, Thunder Bluff, The Barrens, Silverpine Forest",
+            allianceTip   = "Learn Journeyman Fishing at 50 (Req Lv 10)! You can fish right inside Stormwind, Ironforge, or Darnassus all the way to 150. Use Nightcrawlers if fish get away.",
+            hordeTip      = "Learn Journeyman Fishing at 50 (Req Lv 10)! You can fish right inside Orgrimmar, Undercity, or Thunder Bluff all the way to 150. Use Nightcrawlers if fish get away.",
+        },
+        {
+            min = 125, max = 150, reqMaxSkill = 225,
+            name = "Book: Expert Fishing - The Bass and You (Unlock 225)",
+            zones = "Stranglethorn Vale (Old Man Heming in Booty Bay) or Auction House",
+            tip   = "Requires Lv 20 & Fishing 125. Sold by Old Man Heming (lower middle level of Booty Bay, 1g). Stock up on Bright Baubles (+75) while there!",
+        },
+        {
+            min = 150, max = 225,
+            name = "Mid-Level Zones (Use Bright Baubles +75)",
+            zones = "Dustwallow Marsh (recommended), Stranglethorn Vale, Arathi, Desolace, Swamp of Sorrows, Thousand Needles",
+            tip   = "Dustwallow Marsh is recommended because Nat Pagle (Artisan Fishing quest at 225) is right there at Tidefury Cove!",
+        },
+        {
+            min = 225, max = 225, reqMaxSkill = 300,
+            name = "Artisan Quest: Nat Pagle, Angler Extreme (Unlock 300)",
+            allianceZones = "Dustwallow Marsh (Nat Pagle 58.5, 59.9) -> STV, Desolace (North Tower coast), Swamp of Sorrows, Feralas",
+            hordeZones    = "Dustwallow Marsh (Nat Pagle 58.5, 59.9) -> STV, Desolace (Shadowprey coast), Swamp of Sorrows, Feralas",
+            allianceTip   = "Req Lv 35 & Fishing 225. Catch 4 quest fish: 1) STV West Coast (Blue Sailfin), 2) Desolace North Tower Coast (Sar'theris Striker), 3) Swamp of Sorrows East Coast (Misty Reed Mahi Mahi), 4) Feralas Verdantis River w/ Bright Bauble (Feralas Ahi).",
+            hordeTip      = "Req Lv 35 & Fishing 225. Catch 4 quest fish: 1) STV West Coast (Blue Sailfin, avoid Grom'gol), 2) Desolace Shadowprey Coast (Sar'theris Striker), 3) Swamp of Sorrows East Coast (Misty Reed Mahi Mahi), 4) Feralas Verdantis River w/ Bright Bauble (Feralas Ahi).",
+        },
+        {
+            min = 225, max = 300,
+            name = "High-Level Zones (Use Bright Baubles +75)",
+            zones = "Felwood, Feralas, The Hinterlands, Tanaris, Un'Goro Crater, Western Plaguelands",
+            tip   = "Always apply Bright Baubles (+75) in these zones so fish don't get away!",
+        },
+    },
+}
+local LOCKPICKING_GUIDE = {
+    {
+        min = 1, max = 100, reqLevel = 1,
+        allianceName  = "Practice Lockboxes",
+        hordeName     = "Buccaneer's Strongboxes",
+        allianceZones = "Redridge Mountains (Alther's Mill, north of Lake Everstill)",
+        hordeZones    = "The Barrens (Ship south of Ratchet)",
+        allianceTip   = "Practice Lockboxes inside the mill respawn very fast all the way to 100.",
+        hordeTip      = "Inside the ship on the middle deck. Fast respawn. Avoid 'The Jewel of the Southsea' chest at the bottom if low level!",
+    },
+    { min = 100, max = 150, reqLevel = 20, name = "Waterlogged Footlockers",         zones = "Ashenvale (Zoram Strand)", tip = "Pick the footlockers along the shore on land. Higher-level ones in the water open at 110+, or stay on the shore to 150." },
+    { min = 150, max = 225, reqLevel = 30, name = "Battered & Dented Footlockers",   zones = "Badlands (Angor Fortress)", tip = "Start with Battered Footlockers upstairs (150-175), then open Dented Footlockers downstairs (175-225). Don't bother pickpocketing mobs here." },
+    { min = 225, max = 300, reqLevel = 45, name = "Dented Footlockers (Slag Pit)",   zones = "Searing Gorge (The Slag Pit cave)", tip = "Lower-part boxes need 200; upper-part boxes need 225 and stay yellow to 290 (green to 300). Stay on the upper part once lower ones turn grey." },
+    { min = 225, max = 300, reqLevel = 45, name = "Dented Footlockers (Tanaris Alt)",zones = "Tanaris (Lost Rigger Cove, east coast)", tip = "Great alternative if Slag Pit is crowded! These require 225 and give skill points all the way to 300." },
+}
+
+local function GetLockpickingInfo()
+    local playerLevel = (UnitLevel and UnitLevel("player")) or 60
+    local levelCap = math.min(300, playerLevel * 5)
+    if GetNumSkillLines and GetSkillLineInfo then
+        for i = 1, GetNumSkillLines() do
+            local skillName, isHeader, _, skillRank, _, _, skillMaxRank = GetSkillLineInfo(i)
+            if not isHeader and skillName == "Lockpicking" then
+                return { name = "Lockpicking", icon = "Interface\\Icons\\Spell_Nature_MoonKey", skill = skillRank or 0, maxSkill = skillMaxRank or levelCap, knows = true }
+            end
+        end
+    end
+    local knowsSpell = (IsSpellKnown and IsSpellKnown(1804)) or false
+    return { name = "Lockpicking", icon = "Interface\\Icons\\Spell_Nature_MoonKey", skill = knowsSpell and 1 or 0, maxSkill = levelCap, knows = knowsSpell }
+end
+local function GetMyProfessions()
+    local list = {}
+    if not (GetProfessions and GetProfessionInfo) then return list end
+    for i = 1, 6 do
+        local idx = select(i, GetProfessions())
+        if idx then
+            local name, icon, skill, maxSkill = GetProfessionInfo(idx)
+            if name then table.insert(list, { name = name, icon = icon, skill = skill or 0, maxSkill = maxSkill or 75 }) end
+        end
+    end
+    return list
+end
+local FACTION_PAIRS = {
+    -- Blacksmithing Trainers & Vendors
+    { "BS Apprentice Trainer",                         "Trainer: Dane (SW) / Groum (IF) / Argus (Goldshire) / Tognus (Kharanos)", "Trainer: Ug'thok (Org) / Basil (UC) / Thrag (TB) / Dwukk (Razor Hill)" },
+    { "BS Journeyman Trainer",                         "Journeyman: Therum Deepforge (SW) / Rotgath Stonebeard (IF)",             "Journeyman: Snarl (Org) / James Van Brunt (UC) / Karn Stonehoof (TB)" },
+    { "Expert Trainer (Org / IF)",                     "Expert: Bengus Deepforge (Ironforge)",                                    "Expert: Saru Steelfury (Orgrimmar)" },
+    { "BS Green Dye Vendor",                           "Dye: Bombus Finespindle (IF)",                                            "Dye: Tamar (Org)" },
+    { "Artisan Trainer (Booty Bay)",                   "Artisan: Brikk Keencraft (Booty Bay)",                                    "Artisan: Brikk Keencraft (Booty Bay)" },
+	
+-- Engineering Trainers & Vendors
+    { "ENG Apprentice Trainer",                        "Trainer: Sprite (SW) / Jemma (IF) / Bronk (Dun Morogh) / Jenna (Darkshore)", "Trainer: Thund (Org) / Graham (UC) / Mukdrak (Razor Hill)" },
+    { "ENG Journeyman Trainer",                        "Journeyman: Lilliam Sparkspindle (SW) / Trixie Quikswitch (IF) / Finbus (Duskwood)", "Journeyman: Nogg (Orgrimmar) / Franklin Lloyd (Undercity)" },
+    { "ENG Expert Trainer",                            "Expert: Springspindle Fizzlegear (Ironforge)",                            "Expert: Roxxik (Orgrimmar)" },
+    { "ENG Artisan Trainer",                           "Artisan: Buzzek Bracketswing (Gadgetzan) / Kaylaena (Mt Hyjal)",          "Artisan: Buzzek Bracketswing (Gadgetzan) / Kaylaena (Mt Hyjal)" },
+    { "Xizzer (WS) / Kor'gar (Riverglades)",           "Xizzer Fizzbolt (Winterspring)",                                          "Xizzer Fizzbolt (Winterspring) / Kor'gar (Riverglades)" },
+	
+	-- Tailoring Trainers & Vendors
+    { "TAILOR Apprentice Trainer",                     "Trainer: Lawrence (SW) / Uthrar (IF) / Trianna (Darn) / Eldrin (Elwynn)", "Trainer: Snang (Org) / Victor Ward (UC) / Vhan (TB) / Bowen (Tirisfal)" },
+    { "TAILOR Journeyman Trainer",                     "Journeyman: Sellandus (SW) / Jormund Stonebrow (IF) / Me'lynn (Darn)",    "Journeyman: Magar (Org) / Rhiannon Davis (UC) / Tepa (TB)" },
+    { "TAILOR Expert Trainer",                         "Expert: Georgio Bolero (Stormwind City)",                                 "Expert: Josef Gregorian (Undercity)" },
+    { "TAILOR Artisan Trainer",                        "Artisan: Timothy Worthington (Theramore Isle)",                           "Artisan: Daryl Stack (Tarren Mill, Hillsbrad)" },
+    { "TAILOR Runecloth Cuffs Source",                 "Vendor BoP: Pexmit (Mt Hyjal, 10g)",                                      "Quest: Kal'tinzan (Elderwild, Hyjal, Lv 54) / Vendor: Pexmit" },
+	
+	-- Leatherworking Trainers & Vendors
+    { "LW Apprentice Trainer",                         "Trainer: Randal (SW) / Gretta (IF) / Darianna (Darn) / Adele (Elwynn)",   "Trainer: Kamari (Org) / Dan Golthas (UC) / Mak (TB) / Shelene (Tirisfal)" },
+    { "LW Journeyman Trainer",                         "Journeyman: Simon Tanner (SW) / Fimble Finespindle (IF) / Faldron (Darn)","Journeyman: Karolek (Org) / Arthur Moore (UC) / Tarn (TB)" },
+    { "LW Expert Trainer",                             "Expert: Telonis (Darnassus)",                                             "Expert: Una (Thunder Bluff)" },
+    { "LW Artisan Trainer",                            "Artisan: Drakk Stonehand (Aerie Peak, Hinterlands)",                      "Artisan: Hahrana Ironhide (Camp Mojache, Feralas)" },
+    { "Mahu / Saenorion",                              "Saenorion (Darnassus)",                                                   "Mahu (Thunder Bluff)" },
+	
+	-- Alchemy Trainers & Vendors
+    { "ALCH Apprentice Trainer",                       "Trainer: Tel'Athir (SW) / Vosur (IF) / Milla (Darn) / Mallory (Elwynn) / Cyndra (Dolanaar)", "Trainer: Whuut (Org) / Dr. Felben (UC) / Kray (TB) / Miao'zan (Sen'jin) / Carolai (Brill)" },
+    { "ALCH Journeyman Trainer",                       "Journeyman: Lilyssia Nightbreeze (SW) / Tally Berryfizz (IF) / Sylvanna (Darn)", "Journeyman: Yelmak (Org) / Doctor Marsh (UC) / Bena Winterhoof (TB)" },
+    { "ALCH Expert Trainer",                           "Expert: Ainethil (Darnassus) / Master Mycologist Shurome (Felwood)",      "Expert: Doctor Herbert Halsey (Undercity) / Master Mycologist Shurome (Felwood)" },
+    { "ALCH Artisan Trainer",                          "Artisan: Kylanna Windwhisper (Feathermoon, Feralas) / Shurome (Felwood)", "Artisan: Rogvar (Stonard, Swamp of Sorrows) / Shurome (Felwood)" },
+    { "Kor'geld (Org) / Soolie Berryfizz (IF)",        "Soolie Berryfizz (Ironforge)",                                            "Kor'geld (Orgrimmar)" },
+	
+	-- First Aid Trainers & Vendors
+    { "FA Trainer",                                    "Trainer: Shaina (SW) / Nissa (IF) / Dannelor (Darn) / Michelle (Goldshire)", "Trainer: Arnok (Org) / Mary Edras (UC) / Pand (TB) / Rawrk (Razor Hill)" },
+    { "FA Dalaran Noir Vendor",                        "Noir: Roberto & Elly (SW) / Bruuk (IF) / Nixxrax (BB)",                  "Noir: Barkeep Morag (Org) / Nixxrax Fillamug (Booty Bay)" },
+    { "FA Major Healing Manual",                       "Manual: Pexmit (Mt Hyjal, 8g) / AH",                                     "Quest: Ortak Lomgok (Elderwild, Hyjal) / Pexmit (8g) / AH" },
+	
+	-- Enchanting Trainers & Vendors
+    { "ENCH Apprentice Trainer",                       "Trainer: Betty Quin (SW) / Thonys (IF) / Lalina (Darn) / Alanna (Teldrassil)", "Trainer: Jhag (Org) / Malcomb (UC) / Mot (TB) / Pa'zula (Sen'jin) / Vance (Brill)" },
+    { "ENCH Journeyman Trainer",                       "Journeyman: Lucan Cordell (SW) / Gimble Thistlefuzz (IF) / Taladan (Darn)",    "Journeyman: Godan (Org) / Lavinia Crowe (UC) / Teg Dawnstrider (TB)" },
+    { "ENCH Expert Trainer",                           "Expert: Kitta Firewind (Elwynn) / Vanessa (Dalaran) / Melanie (Riverglades)",  "Expert: Hgarth (Sun Rock Retreat, Stonetalon Mountains)" },
+    { "ENCH 2H Lesser Int Vendor",                     "Vendor: Tilli Thistlefuzz (Ironforge)",                                        "Vendor: Kithas (Org) / Nata Dawnstrider (TB) / Leo Sarn (Silverpine)" },
+    { "ENCH Capital Oil Vendor",                       "Vendor: Jessara Cordell (SW) / Tilli Thistlefuzz (IF) / Vaean (Darn)",         "Vendor: Kithas (Org) / Thaddeus Webb (UC) / Nata Dawnstrider (TB)" },
+	
+	-- Cooking Trainers & Vendors
+    { "COOK Trainer",                                  "Trainer: Stephen Ryback (SW) / Daryl Riknussun (IF) / Alegorn (Darn) / Tomas (Goldshire)", "Trainer: Zamja (Org) / Eunice Burch (UC) / Aska Mistrunner (TB) / Cook Torka (Razor Hill)" },
+    { "COOK Smallfish Vendor",                         "Vendor: Catherine Leland (SW) / Tharynn (Goldshire) / Gretta (Dun Morogh) / Nyoma (Dolanaar)", "Vendor: Sewa Mistrunner (TB) / Lizbeth Cromwell (UC) / Harn (Mulgore) / Martine (Tirisfal)" },
+    { "COOK Mackerel Vendor",                          "Vendor: Tansy Puddlefizz (IF) / Nessa Shadowsong (Teldrassil) / Kriggon Talsone (Westfall)", "Vendor: Zansoa (Sen'jin, Durotar) / Martine Tramblay (Tirisfal Glades)" },
+    { "COOK Snapper Vendor",                           "Vendor: Tansy Puddlefizz (IF) / Tharynn (Goldshire) / Khara (Loch Modan) / Nyoma (Dolanaar)", "Vendor: Naal Mistrunner (TB) / Lizbeth Cromwell (UC) / Harn (Mulgore) / Killian (Silverpine)" },
+    { "COOK Albacore Vendor",                          "Vendor: Catherine Leland (SW) / Heldan (Darkshore) / Nessa (Teldrassil) / Kilxx (Ratchet)", "Vendor: Shankys (Org) / Ronald Burch (UC) / Zansoa (Durotar) / Killian (Silverpine) / Kilxx" },
+    { "COOK Catfish Vendor",                           "Vendor: Catherine Leland (SW) / Lindea Rabonne (Hillsbrad) / Kilxx (Ratchet)", "Vendor: Naal Mistrunner (TB) / Ronald Burch (UC) / Derak Nightfall (Hillsbrad) / Kilxx" },
+    { "COOK Trout Vendor",                             "Vendor: Tansy Puddlefizz (IF) / Heldan (Darkshore) / Lindea (Hillsbrad) / Kelsey Yance (BB)", "Vendor: Shankys (Org) / Lizbeth Cromwell (UC) / Wik'Tar (Ashenvale) / Wulan (Desolace) / BB" },
+    { "COOK Alterac Swiss Vendor",                     "Swiss: Ben Trias (SW) / Dwane Wertle (Theramore)", "Swiss: Innkeeper Abeqwa (Freewind Post, 1k Needles)" },
+	
+    -- Existing Faction Pairs
+    { "Sovik (Org) / Gearcutter (IF)",                 "Gearcutter Cogspinner (Ironforge)",          "Sovik (Orgrimmar)" },
+    { "Quest (Hyjal) / Vendor BoP: Pexmit (Hyjal)",    "Vendor BoP: Pexmit (Mt Hyjal)",              "Quest (Mt Hyjal)" },
+    { "UC / Darnassus / Felwood",                      "Darnassus / Shurome (Felwood)",              "Undercity / Shurome (Felwood)" },
+    { "Tanaris / Booty Bay / Feralas",                 "Logannas (Feathermoon) / Tanaris / BB",      "Bronk (Camp Mojache) / Tanaris / BB" },
+    { "Stonard / Feathermoon / Felwood",               "Feathermoon (Feralas) / Felwood",            "Stonard (Swamp of Sorrows) / Felwood" },
+    { "Algernon (UC) / Ulthir (Darnassus)",            "Ulthir (Darnassus)",                         "Algernon (Undercity)" },
+    { "Doctor Gustaf VanHowzen / Gregory Victor",      "Doctor Gustaf VanHowzen (Theramore)",        "Doctor Gregory Victor (Hammerfall)" },
+    { "Deneb Walker / Balai Lok'Wein",                 "Deneb Walker (Stromgarde, Arathi)",          "Balai Lok'Wein (Brackenwall, Dustwallow)" },
+    { "Pexmit (Hyjal) / Horde Quest / AH",             "Pexmit (Mt Hyjal) / AH",                     "Horde Quest / AH" },
+    { "Daniel Bartlett (UC) / Mythrin'dir (Darnassus)","Mythrin'dir (Darnassus)",                    "Daniel Bartlett (Undercity)" },
+    { "Stonetalon / Elwynn / Dalaran",                 "Kitta Firewind (Elwynn) / Dalaran",          "Hgarth (Stonetalon) / Dalaran" },
+    { "Drac Roughcut / Andrew Hilbert",                "Drac Roughcut (Thelsamar, Loch Modan)",      "Andrew Hilbert (Sepulcher, Silverpine)" },
+    { "Shandrina (Ashenvale) / Wulan (Desolace)",      "Shandrina (Astranaar, Ashenvale)",           "Wulan (Shadowprey, Desolace)" },
+    { "Corporal Bluth / Hammon Karwn",                 "Corporal Bluth (Rebel Camp, STV)",           "Hammon Karwn (Hammerfall, Arathi)" },
+    { "Kendor Kabonka / Keena",                        "Kendor Kabonka (Stormwind)",                 "Keena (Hammerfall, Arathi)" },
+    { "Arathi / Dustwallow / STV",                     "Hammon Karwn (Arathi) / Helenia Olden (Dustwallow)", "Keena (Arathi) / Ogg'marr (Dustwallow) / Nerrist (STV)" },
+    { "Arathi / Dustwallow",                           "Deneb Walker (Stromgarde, Arathi)",          "Balai Lok'Wein (Brackenwall, Dustwallow)" },
+    { "Theramore / Hammerfall",                        "Doctor Gustaf VanHowzen (Theramore)",        "Doctor Gregory Victor (Hammerfall)" },
+    { "Tarren Mill / Theramore",                       "Theramore",                                  "Tarren Mill" },
+    { "Camp Mojache / Aerie Peak",                     "Aerie Peak (Hinterlands)",                   "Camp Mojache (Feralas)" },
+    { "Werg (Tirisfal) / Leonard (WPL)",               "Leonard Porter (WPL)",                       "Werg Thickblade (Tirisfal)" },
+    { "Hagrus / Ranik / Xandar",                       "Xandar Goodbeard (Loch Modan)",              "Hagrus (Orgrimmar) / Ranik (Ratchet)" },
+    { "Jandia / Lardan",                               "Lardan (Ashenvale)",                         "Jandia (Thousand Needles)" },
+    { "TB / Darnassus",                                "Darnassus",                                  "Thunder Bluff" },
+    { "UC / Darnassus",                                "Darnassus",                                  "Undercity" },
+    { "UC / SW",                                       "Stormwind",                                  "Undercity" },
+    { "Org / IF",                                      "Ironforge",                                  "Orgrimmar" },
+}
+
+local function IsHorde()
+    return (UnitFactionGroup and UnitFactionGroup("player")) == "Horde"
+end
+
+local function IsStepForMyFaction(step)
+    if not step or not step.faction then return true end
+    local f = UnitFactionGroup and UnitFactionGroup("player")
+    return (not f) or (step.faction == f)
+end
+
+local function GetFactionSource(src)
+    if not src then return "" end
+    local h = IsHorde()
+    for _, pair in ipairs(FACTION_PAIRS) do
+        if src:find(pair[1], 1, true) then
+            src = src:gsub(pair[1]:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1"), h and pair[3] or pair[2])
+        end
+    end
+    return src
+end
+
+local function GetStepZones(step)
+    if IsHorde() then return step.hordeZones or step.zones or "" end
+    return step.allianceZones or step.zones or ""
+end
+
+local function GetStepTip(step)
+    if IsHorde() then return step.hordeTip or step.tip or "" end
+    return step.allianceTip or step.tip or ""
+end
+local function FindActiveStep(steps, skill, maxSkill)
+    if not steps or #steps == 0 then return nil, nil end
+    maxSkill = maxSkill or 300
+    for idx, step in ipairs(steps) do
+        if step.reqMaxSkill then
+            -- If this is a rank unlock book/quest, suggest it once we reach step.min if we haven't unlocked the rank yet
+            if skill >= step.min and maxSkill < step.reqMaxSkill then
+                return step, idx
+            end
+        elseif skill < step.max then
+            return step, idx
+        end
+    end
+    return steps[#steps], #steps
+end
+
+function ns:GetNextStepSuggestions()
+    local suggestions = {}
+    local learnedMap = {}
+    for _, p in ipairs(GetMyProfessions()) do
+        learnedMap[p.name] = true
+        if GATHERING_GUIDES[p.name] then
+            local step, idx = FindActiveStep(GATHERING_GUIDES[p.name], p.skill, p.maxSkill)
+            if step and p.skill < 300 then
+                table.insert(suggestions, {
+                    profName = p.name, icon = p.icon, skill = p.skill, maxSkill = p.maxSkill,
+                    isGather = true, stepIndex = idx, tip = GetStepTip(step),
+                    title = string.format("Level %s: %s (%d-%d)", p.name, step.name, step.min, step.max),
+                    detail = string.format("(%d / %d)  Zones: %s", p.skill, p.maxSkill, GetStepZones(step)),
+                })
+            end
+        elseif CRAFTING_GUIDES[p.name] then
+            local step, idx = FindActiveStep(CRAFTING_GUIDES[p.name], p.skill, p.maxSkill)
+            if step and p.skill < 300 then
+                local rangeLabel = step.reqMaxSkill and string.format("Req %d", step.min) or string.format("%d-%d", step.min, step.max)
+                local actionLabel = step.reqMaxSkill and "Unlock Rank" or string.format("Craft ~%dx", step.qty)
+                table.insert(suggestions, {
+                    profName = p.name, icon = p.icon, skill = p.skill, maxSkill = p.maxSkill,
+                    isGather = false, stepIndex = idx, mats = step.mats, stepName = step.name,
+                    title = string.format("Level %s: %s (%s)", p.name, step.name, rangeLabel),
+                    detail = string.format("(%d / %d)  %s  •  %s", p.skill, p.maxSkill, actionLabel, GetFactionSource(step.source)),
+                })
+            end
+        end
+    end
+
+    -- Lockpicking suggestion if Rogue and < 300
+    local lp = GetLockpickingInfo()
+    if lp.knows and lp.skill < 300 then
+        local step, idx = FindActiveStep(LOCKPICKING_GUIDE, lp.skill, lp.maxSkill)
+        if step then
+            local sName = (IsHorde() and step.hordeName) or step.allianceName or step.name or ""
+            table.insert(suggestions, {
+                profName = "Lockpicking", icon = lp.icon, skill = lp.skill, maxSkill = lp.maxSkill,
+                isGather = false, isLockpick = true, stepIndex = idx, tip = GetStepTip(step),
+                title = string.format("Level Lockpicking: %s (%d-%d)", sName, step.min, step.max),
+                detail = string.format("(%d / %d)  Zone: %s", lp.skill, lp.maxSkill, GetStepZones(step)),
+            })
+        end
+    end
+
+    -- Remind if secondary professions aren't learned yet
+    for _, sec in ipairs({
+        { name = "First Aid", isGather = false, icon = "Interface\\Icons\\Spell_Holy_SealOfSacrifice", desc = "Bandages & Healing Potions (doesn't use a primary profession slot!)" },
+        { name = "Cooking",   isGather = false, icon = "Interface\\Icons\\INV_Misc_Food_15",           desc = "Basic Campfire Kit & food buffs (doesn't use a primary profession slot!)" },
+        { name = "Fishing",   isGather = true,  icon = "Interface\\Icons\\Trade_Fishing",              desc = "Catch fish for Cooking & Alchemy (doesn't use a primary profession slot!)" },
+    }) do
+        if not learnedMap[sec.name] then
+            table.insert(suggestions, {
+                profName = sec.name, icon = sec.icon, skill = 0, maxSkill = 75,
+                isGather = sec.isGather, unlearned = true,
+                title = "Learn Secondary Profession: " .. sec.name,
+                detail = sec.desc,
+            })
+        end
+    end
+
+    return suggestions
+end
+
+local function CreateProfessionIconCard(parent, width, height)
+    local b = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate")
+    b:SetSize(width, height)
+    if ns.UI.CreateFramedIcon then
+        b.iconFrame = ns.UI:CreateFramedIcon(b, 26)
+        b.iconFrame:SetPoint("LEFT", 7, 0)
+        b.iconTex = b.iconFrame.tex
+    else
+        b.iconTex = b:CreateTexture(nil, "ARTWORK")
+        b.iconTex:SetSize(24, 24); b.iconTex:SetPoint("LEFT", 7, 0); b.iconTex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    end
+    local anchor = b.iconFrame or b.iconTex
+    b.title = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    b.title:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 8, -1); b.title:SetPoint("RIGHT", -6, 0); b.title:SetJustifyH("LEFT"); b.title:SetWordWrap(false)
+    b.sub = b:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    b.sub:SetPoint("BOTTOMLEFT", anchor, "BOTTOMRIGHT", 8, 1); b.sub:SetPoint("RIGHT", -6, 0); b.sub:SetJustifyH("LEFT"); b.sub:SetWordWrap(false)
+    return b
+end
+
+local function UpdateProfessionIconCard(card, profName, pInfo, isSelected)
+    local iconPath = (pInfo and pInfo.icon) or (ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[profName]) or "Interface\\Icons\\INV_Misc_QuestionMark"
+    local knows = (pInfo ~= nil)
+    card.iconTex:SetTexture(iconPath)
+    if card.iconTex.SetDesaturated then card.iconTex:SetDesaturated(not knows) end
+    card.iconTex:SetAlpha(knows and 1 or 0.45)
+
+    if isSelected then
+        ns.UI:ApplyBackdrop(card, ns.UI.COLORS.active, ns.UI.COLORS.gold, 8); card.title:SetTextColor(1, 0.85, 0.35)
+    elseif knows then
+        ns.UI:ApplyBackdrop(card, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8); card.title:SetTextColor(0.95, 0.95, 0.95)
+    else
+        ns.UI:ApplyBackdrop(card, { 0.08, 0.075, 0.065, 0.85 }, { 0.20, 0.17, 0.12, 0.8 }, 8); card.title:SetTextColor(0.55, 0.53, 0.48)
+    end
+    card.title:SetText(profName)
+    if knows then
+        card.sub:SetText(string.format("%d / %d", pInfo.skill, pInfo.maxSkill)); card.sub:SetTextColor(0.80, 0.76, 0.65)
+    else
+        card.sub:SetText("Not learned"); card.sub:SetTextColor(0.48, 0.46, 0.42)
+    end
+end
+
+-- FLOATING FARMING SESSION TRACKER
+local farming = { active = false, startTime = 0, elapsedBeforePause = 0, totalValue = 0, totalItems = 0, items = {} }
+local farmFrame, farmTimerText, farmTotalText, farmGphText, farmStartBtn, farmScrollChild
+local farmRowPool = {}
+
+local function GetFarmElapsed()
+    return farming.active and (farming.elapsedBeforePause + (GetTime() - farming.startTime)) or farming.elapsedBeforePause
+end
+
+local function FormatClock(sec)
+    sec = math.floor(sec or 0)
+    local h, m, s = math.floor(sec / 3600), math.floor((sec % 3600) / 60), sec % 60
+    return h > 0 and string.format("%d:%02d:%02d", h, m, s) or string.format("%02d:%02d", m, s)
+end
+
+local function RefreshFarmingWindow()
+    if not farmFrame or not farmFrame:IsShown() then return end
+    local elapsed = GetFarmElapsed()
+    farmTimerText:SetText(FormatClock(elapsed))
+    farmTotalText:SetText(ns:FormatMoney(farming.totalValue))
+    farmGphText:SetText(ns:FormatMoney(elapsed >= 5 and math.floor((farming.totalValue / elapsed) * 3600) or 0) .. "/hr")
+
+    if farming.active then
+        ns.UI:ApplyBackdrop(farmStartBtn, { 0.35, 0.14, 0.12, 0.95 }, { 0.85, 0.35, 0.30, 0.95 }, 8); farmStartBtn.txt:SetText("Stop Farming")
+    else
+        ns.UI:ApplyBackdrop(farmStartBtn, { 0.16, 0.25, 0.14, 0.95 }, { 0.35, 0.65, 0.35, 0.95 }, 8); farmStartBtn.txt:SetText(elapsed > 0 and "Resume" or "Start Farming")
+    end
+
+    local sorted = {}
+    for _, entry in pairs(farming.items) do table.insert(sorted, entry) end
+    table.sort(sorted, function(a, b) return (a.unitPrice * a.count) > (b.unitPrice * b.count) end)
+
+    for _, r in ipairs(farmRowPool) do r:Hide() end
+    local y = 0
+    for i, entry in ipairs(sorted) do
+        local row = farmRowPool[i]
+        if not row then
+            row = CreateFrame("Frame", nil, farmScrollChild, BackdropTemplateMixin and "BackdropTemplate")
+            row:SetSize(272, 24); farmRowPool[i] = row
+            row.icon = row:CreateTexture(nil, "ARTWORK"); row.icon:SetSize(16, 16); row.icon:SetPoint("LEFT", 6, 0)
+            row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0); row.name:SetWidth(160); row.name:SetJustifyH("LEFT"); row.name:SetWordWrap(false)
+            row.val = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); row.val:SetPoint("RIGHT", -6, 0)
+        end
+        ns.UI:ApplyBackdrop(row, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
+        row.icon:SetTexture(entry.icon or SafeGetItemIcon(entry.itemID))
+        row.name:SetText(entry.name .. " x" .. entry.count)
+        row.val:SetText(ns:FormatMoney(entry.unitPrice * entry.count))
+        row:ClearAllPoints(); row:SetPoint("TOPLEFT", 0, -y)
+        y = y + 26; row:Show()
+    end
+    farmScrollChild:SetHeight(math.max(y, 1))
+end
+
+local function CreateFarmingWindow()
+    if farmFrame then return farmFrame end
+    local f = CreateFrame("Frame", "JimJimFarmingFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate")
+    f:SetSize(310, 320); f:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -24, -100)
+    f:SetFrameStrata("MEDIUM"); f:SetToplevel(true); f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton"); f:SetClampedToScreen(true); f:Hide()
+    ns.UI:ApplyBackdrop(f, ns.UI.COLORS.bg, ns.UI.COLORS.border, 12)
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing(); local p, _, rp, x, y = self:GetPoint(); JimJimCharDB.farmingPos = { p, rp, x, y } end)
+    if JimJimCharDB.farmingPos then local p = JimJimCharDB.farmingPos; f:ClearAllPoints(); f:SetPoint(p[1] or "TOPRIGHT", UIParent, p[2] or "TOPRIGHT", p[3] or -24, p[4] or -100) end
+
+    local title = f:CreateFontString(nil, "ARTWORK", "GameFontNormal"); title:SetPoint("TOPLEFT", 12, -10); title:SetText("|cffe6c052Farming Session|r")
+    farmTimerText = f:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); farmTimerText:SetPoint("LEFT", title, "RIGHT", 10, 0)
+    local closeBtn = CreateFrame("Button", nil, f, "UIPanelCloseButton"); closeBtn:SetPoint("TOPRIGHT", -2, -2); closeBtn:SetScript("OnClick", function() f:Hide() end)
+
+    local statBox = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate")
+    statBox:SetPoint("TOPLEFT", 10, -34); statBox:SetSize(290, 44); ns.UI:ApplyBackdrop(statBox, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
+    local lbl1 = statBox:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); lbl1:SetPoint("TOPLEFT", 10, -6); lbl1:SetText("TOTAL VALUE")
+    farmTotalText = statBox:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); farmTotalText:SetPoint("TOPLEFT", lbl1, "BOTTOMLEFT", 0, -2)
+    local lbl2 = statBox:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); lbl2:SetPoint("TOPRIGHT", -10, -6); lbl2:SetText("EST. GOLD / HOUR")
+    farmGphText = statBox:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); farmGphText:SetPoint("TOPRIGHT", lbl2, "BOTTOMRIGHT", 0, -2)
+
+    local scrollFrame = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
+    scrollFrame:SetPoint("TOPLEFT", 10, -84); scrollFrame:SetPoint("BOTTOMRIGHT", -28, 38)
+    farmScrollChild = CreateFrame("Frame", nil, scrollFrame); farmScrollChild:SetSize(272, 1); scrollFrame:SetScrollChild(farmScrollChild)
+
+    farmStartBtn = CreateFrame("Button", nil, f, BackdropTemplateMixin and "BackdropTemplate")
+    farmStartBtn:SetSize(110, 22); farmStartBtn:SetPoint("BOTTOMLEFT", 10, 10)
+    farmStartBtn.txt = farmStartBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); farmStartBtn.txt:SetPoint("CENTER")
+    farmStartBtn:SetScript("OnClick", function()
+        if farming.active then farming.elapsedBeforePause = GetFarmElapsed(); farming.active = false
+        else farming.startTime = GetTime(); farming.active = true end
+        RefreshFarmingWindow(); if gatheringView and gatheringView.UpdateFarmButton then gatheringView.UpdateFarmButton() end
+    end)
+
+    local resetBtn = CreateFrame("Button", nil, f, BackdropTemplateMixin and "BackdropTemplate")
+    resetBtn:SetSize(64, 22); resetBtn:SetPoint("BOTTOMRIGHT", -10, 10); ns.UI:ApplyBackdrop(resetBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
+    local rt = resetBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); rt:SetPoint("CENTER"); rt:SetText("Reset")
+    resetBtn:SetScript("OnClick", function()
+        farming.active = false; farming.elapsedBeforePause = 0; farming.totalValue = 0; farming.totalItems = 0; wipe(farming.items)
+        RefreshFarmingWindow(); if gatheringView and gatheringView.UpdateFarmButton then gatheringView.UpdateFarmButton() end
+    end)
+
+    f:SetScript("OnShow", RefreshFarmingWindow)
+    f:SetScript("OnUpdate", function(self, elapsed)
+        if not farming.active then return end
+        self._tick = (self._tick or 0) + elapsed
+        if self._tick >= 1 then self._tick = 0; RefreshFarmingWindow() end
+    end)
+    farmFrame = f
+    return f
+end
+
+function ns:ToggleFarmingSession(forceStart)
+    local f = CreateFarmingWindow()
+    if forceStart and not farming.active then farming.startTime = GetTime(); farming.active = true; f:Show(); f:Raise()
+    elseif f:IsShown() and not forceStart then f:Hide()
+    else f:Show(); f:Raise() end
+    if f:IsShown() and C_Timer and C_Timer.After then C_Timer.After(0, function() if f:IsShown() then f:Raise() end end) end
+    RefreshFarmingWindow()
+end
+
+local GATHER_STEP_ICONS = {
+    ["Mining"]    = { 2770, 2771, 2772, 3858, 10620, 12363 },
+    ["Herbalism"] = { 2447, 2450, 3356, 3821, 8831, 8838, 13463 },
+    ["Skinning"]  = { 2934, 2319, 4234, 4304, 8170 },
+    ["Fishing"]   = { 6529, 6530, 16083, 6532, 19022, 13759 },
+}
+local LOCKPICK_STEP_ICONS = { 16882, 6354, 16883, 16884, 16885 }
+
+local function RefreshCraftingView()
+    if not craftingView or not craftingView:IsShown() then return end
+    local mySkillMap = {}
+    for _, p in ipairs(GetMyProfessions()) do mySkillMap[p.name] = p end
+
+    if not selectedCraftProf or not CRAFTING_GUIDES[selectedCraftProf] then
+        for _, pname in ipairs(CRAFTING_ORDER) do if mySkillMap[pname] then selectedCraftProf = pname; break end end
+        selectedCraftProf = selectedCraftProf or "Engineering"
+    end
+
+    for i, pname in ipairs(CRAFTING_ORDER) do
+        local card = craftingView.profBtns[i]
+        UpdateProfessionIconCard(card, pname, mySkillMap[pname], selectedCraftProf == pname)
+        card:SetScript("OnClick", function() selectedCraftProf = pname; selectedStepIndex = nil; RefreshCraftingView() end)
+    end
+
+    local steps = CRAFTING_GUIDES[selectedCraftProf] or {}
+    local pInfo = mySkillMap[selectedCraftProf]
+    local knowsProf = (pInfo ~= nil)
+    local curSkill = pInfo and pInfo.skill or 0
+    local curMax = pInfo and pInfo.maxSkill or 300
+
+    local activeStep, activeIdx = FindActiveStep(steps, curSkill, curMax)
+    if not selectedStepIndex or not steps[selectedStepIndex] then selectedStepIndex = activeIdx or 1 end
+    local displayStep = steps[selectedStepIndex] or activeStep
+
+    local profIconStr = ns.UI.FormatInlineIcon and ns.UI:FormatInlineIcon((ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[selectedCraftProf]) or 134400, 16) or ""
+    local hint = knowsProf and ("|cff44dd66Right-Click a step: Open " .. selectedCraftProf .. "|r") or ("|cff888888(" .. selectedCraftProf .. " not learned)|r")
+    craftingView.headerTitle:SetText(string.format("%s %s   |cffaaaaaa(%d / %d)|r   •   %s", profIconStr, selectedCraftProf, curSkill, curMax, hint))
+
+    if displayStep then
+        local stepRangeText = displayStep.reqMaxSkill and string.format("Milestone %d", displayStep.min) or string.format("Step %d-%d", displayStep.min, displayStep.max)
+        craftingView.stepTitle:SetText(string.format("%s: |cffe6c052%s|r x%d   |cff888888(%s)|r", stepRangeText, displayStep.name, displayStep.qty, GetFactionSource(displayStep.source)))
+        local matParts = {}
+        for _, m in ipairs(displayStep.mats) do
+            local have = SafeGetItemCount(m.id)
+            local mIcon = ns.UI.FormatInlineIcon and ns.UI:FormatInlineIcon(SafeGetItemIcon(m.id), 14) or ""
+            table.insert(matParts, string.format("%s %s%s %d/%d|r", mIcon, have >= m.qty and "|cff44dd66" or "|cffffffff", m.name, have, m.qty))
+        end
+        craftingView.matsText:SetText("Materials:  " .. table.concat(matParts, "   •   "))
+        craftingView.shopBtn:SetScript("OnClick", function()
+            if not ns.TrackItem then return end
+            for _, m in ipairs(displayStep.mats) do ns:TrackItem(m.id, m.qty, displayStep.name) end
+        end)
+        craftingView.shopBtn:Show()
+    end
+
+    for _, r in ipairs(craftStepRows) do r:Hide() end
+    local y = 0
+    for i, step in ipairs(steps) do
+        local row = craftStepRows[i]
+        if not row then
+            row = CreateFrame("Button", nil, craftingView.scrollChild, "SecureActionButtonTemplate,BackdropTemplate")
+            row:SetSize(830, 36); row:RegisterForClicks("LeftButtonUp", "RightButtonUp"); row:SetAttribute("useOnKeyDown", false)
+            craftStepRows[i] = row
+            row.iconHolder = ns.UI:CreateFramedIcon(row, 26)
+            row.iconHolder:SetPoint("LEFT", 8, 0)
+            row.range = row:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); row.range:SetPoint("LEFT", row.iconHolder, "RIGHT", 8, 0); row.range:SetWidth(65); row.range:SetJustifyH("LEFT")
+            row.title = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); row.title:SetPoint("LEFT", row.range, "RIGHT", 6, 0); row.title:SetWidth(335); row.title:SetJustifyH("LEFT"); row.title:SetWordWrap(false)
+            row.source = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); row.source:SetPoint("RIGHT", -10, 0)
+        end
+
+        if not (InCombatLockdown and InCombatLockdown()) then
+            if knowsProf then row:SetAttribute("type2", "spell"); row:SetAttribute("spell2", selectedCraftProf)
+            else row:SetAttribute("type2", nil); row:SetAttribute("spell2", nil) end
+        end
+
+        local firstMatID = step.mats and step.mats[1] and step.mats[1].id
+        row.iconHolder.tex:SetTexture(firstMatID and SafeGetItemIcon(firstMatID) or (ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[selectedCraftProf]) or 134400)
+
+        local isSelected = (i == selectedStepIndex)
+        local isDone, isCurrent
+        if step.reqMaxSkill then
+            isDone = (pInfo ~= nil and curMax >= step.reqMaxSkill)
+            isCurrent = (pInfo ~= nil and curSkill >= step.min and curMax < step.reqMaxSkill) or (i == activeIdx)
+        else
+            isDone = (pInfo ~= nil and curSkill >= step.max)
+            isCurrent = (pInfo ~= nil and curSkill >= step.min and curSkill < step.max) or (i == activeIdx)
+        end
+        ns.UI:ApplyBackdrop(row, isSelected and ns.UI.COLORS.active or ns.UI.COLORS.card, isSelected and ns.UI.COLORS.gold or ns.UI.COLORS.borderSoft, 8)
+
+        local tag = isDone and "|cff44dd66" or (isCurrent and "|cffffd700" or "|cffcccccc")
+        if step.reqMaxSkill then
+            row.range:SetText(string.format("%s%d Rank|r", tag, step.min))
+        else
+            row.range:SetText(string.format("%s%d - %d|r", tag, step.min, step.max))
+        end
+        row.title:SetText(string.format("%s  x%d%s", step.name, step.qty, isCurrent and "  |cffffd700[NOW]|r" or ""))
+        row.source:SetText(GetFactionSource(step.source))
+
+        row:SetScript("PostClick", function(_, button)
+            if button == "RightButton" then
+                if not knowsProf then ns:Print("You haven't learned " .. selectedCraftProf .. " on this character.")
+                elseif InCombatLockdown and InCombatLockdown() then ns:Print("Cannot open profession window during combat.") end
+                return
+            end
+            selectedStepIndex = i; RefreshCraftingView()
+        end)
+        row:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(step.name .. " x" .. step.qty, 1, 0.85, 0.35)
+            GameTooltip:AddLine("Source: " .. GetFactionSource(step.source), 0.7, 0.85, 1.0)
+            for _, m in ipairs(step.mats) do
+                local mIc = ns.UI.FormatInlineIcon and ns.UI:FormatInlineIcon(SafeGetItemIcon(m.id), 14) or ""
+                GameTooltip:AddLine(string.format("  %s %s x%d (Have %d)", mIc, m.name, m.qty, SafeGetItemCount(m.id)), 0.9, 0.9, 0.9)
+            end
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine("Left-Click: Select step & materials", 0.8, 0.8, 0.8)
+            GameTooltip:AddLine(knowsProf and ("Right-Click: Open " .. selectedCraftProf .. " window") or ("Right-Click: (" .. selectedCraftProf .. " not learned)"), knowsProf and 0.3 or 0.6, knowsProf and 0.9 or 0.6, knowsProf and 0.4 or 0.6)
+            GameTooltip:Show()
+        end)
+        row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+        row:ClearAllPoints(); row:SetPoint("TOPLEFT", 0, -y)
+        y = y + 40; row:Show()
+    end
+    craftingView.scrollChild:SetHeight(math.max(y, 1))
+end
+
+local selectedGatherIndex = nil
+
+local function RefreshGatheringView()
+    if not gatheringView or not gatheringView:IsShown() then return end
+    local mySkillMap = {}
+    for _, p in ipairs(GetMyProfessions()) do mySkillMap[p.name] = p end
+
+    if not selectedGatherProf then
+        for _, g in ipairs(GATHERING_ORDER) do if mySkillMap[g] then selectedGatherProf = g; break end end
+        selectedGatherProf = selectedGatherProf or "Mining"
+    end
+
+    for i, pname in ipairs(GATHERING_ORDER) do
+        local card = gatheringView.profBtns[i]
+        UpdateProfessionIconCard(card, pname, mySkillMap[pname], selectedGatherProf == pname)
+        card:SetScript("OnClick", function() selectedGatherProf = pname; selectedGatherIndex = nil; RefreshGatheringView() end)
+    end
+
+    local pInfo = mySkillMap[selectedGatherProf]
+    local curSkill = pInfo and pInfo.skill or 0
+    local curMax = pInfo and pInfo.maxSkill or 300
+    local profIconStr = ns.UI.FormatInlineIcon and ns.UI:FormatInlineIcon((ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[selectedGatherProf]) or 134400, 16) or ""
+    gatheringView.headerTitle:SetText(string.format("%s %s   |cffaaaaaa(%d / %d)|r", profIconStr, selectedGatherProf, curSkill, curMax))
+
+    local steps = GATHERING_GUIDES[selectedGatherProf] or {}
+    local activeStep, activeIdx = FindActiveStep(steps, curSkill, curMax)
+    if not selectedGatherIndex or not steps[selectedGatherIndex] then selectedGatherIndex = activeIdx or 1 end
+    local displayStep = steps[selectedGatherIndex] or activeStep
+
+    if displayStep then
+        gatheringView.bannerText:SetText(string.format("Step %d-%d: |cffe6c052%s|r\nZones: %s\nTip: %s", displayStep.min, displayStep.max, displayStep.name, GetStepZones(displayStep), GetStepTip(displayStep)))
+    end
+
+    local iconList = GATHER_STEP_ICONS[selectedGatherProf] or {}
+    for _, r in ipairs(gatherStepRows) do r:Hide() end
+    local y = 0
+    for i, step in ipairs(steps) do
+        local row = gatherStepRows[i]
+        if not row then
+            row = CreateFrame("Button", nil, gatheringView.scrollChild, BackdropTemplateMixin and "BackdropTemplate")
+            row:SetSize(830, 46); gatherStepRows[i] = row
+            row.iconHolder = ns.UI:CreateFramedIcon(row, 30)
+            row.iconHolder:SetPoint("LEFT", 10, 0)
+            row.range = row:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); row.range:SetPoint("TOPLEFT", row.iconHolder, "TOPRIGHT", 10, -1)
+            row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); row.name:SetPoint("LEFT", row.range, "RIGHT", 12, 0)
+            row.zones = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); row.zones:SetPoint("TOPLEFT", row.range, "BOTTOMLEFT", 0, -4)
+        end
+        local stepItemID = iconList[i] or iconList[#iconList]
+        row.iconHolder.tex:SetTexture(stepItemID and SafeGetItemIcon(stepItemID) or (ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[selectedGatherProf]) or 134400)
+
+        local isSelected = (i == selectedGatherIndex)
+        local isDone, isCurrent
+        if step.reqMaxSkill then
+            isDone = (pInfo ~= nil and curMax >= step.reqMaxSkill)
+            isCurrent = (pInfo ~= nil and curSkill >= step.min and curMax < step.reqMaxSkill) or (i == activeIdx)
+        else
+            isDone = (pInfo ~= nil and curSkill >= step.max)
+            isCurrent = (pInfo ~= nil and curSkill >= step.min and curSkill < step.max) or (i == activeIdx)
+        end
+        ns.UI:ApplyBackdrop(row, isSelected and ns.UI.COLORS.active or ns.UI.COLORS.card, isSelected and ns.UI.COLORS.gold or ns.UI.COLORS.borderSoft, 8)
+        local tag = isDone and "|cff44dd66" or (isCurrent and "|cffffd700" or "|cffcccccc")
+        if step.reqMaxSkill then
+            row.range:SetText(string.format("%s%d Rank|r", tag, step.min))
+        else
+            row.range:SetText(string.format("%s%d - %d|r", tag, step.min, step.max))
+        end
+        row.name:SetText(step.name .. (isCurrent and "  |cffffd700[NOW]|r" or ""))
+        row.zones:SetText("Zones: " .. GetStepZones(step))
+        row:SetScript("OnClick", function() selectedGatherIndex = i; RefreshGatheringView() end)
+        row:ClearAllPoints(); row:SetPoint("TOPLEFT", 0, -y)
+        y = y + 50; row:Show()
+    end
+    gatheringView.scrollChild:SetHeight(math.max(y, 1))
+    if gatheringView.UpdateFarmButton then gatheringView.UpdateFarmButton() end
+end
+
+local function GetLockpickStepName(step)
+    if IsHorde() then return step.hordeName or step.name or "" end
+    return step.allianceName or step.name or ""
+end
+
+local function RefreshLockpickingView()
+    if not lockpickingView or not lockpickingView:IsShown() then return end
+    local lp = GetLockpickingInfo()
+    local curSkill, curMax = lp.skill, lp.maxSkill
+
+    local lpIconStr = ns.UI.FormatInlineIcon and ns.UI:FormatInlineIcon("Interface\\Icons\\Spell_Nature_MoonKey", 16) or ""
+    local statusTag = lp.knows and string.format("|cffaaaaaa(%d / %d)|r", curSkill, curMax) or "|cff888888(Not learned - Rogue skill)|r"
+    lockpickingView.headerTitle:SetText(string.format("%s Lockpicking   %s   •   |cffe6c052Max Skill = 5x Character Level|r", lpIconStr, statusTag))
+    lockpickingView.capText:SetText("Level Caps:   Lv 20 = |cffffffff100|r   •   Lv 30 = |cffffffff150|r   •   Lv 45 = |cffffffff225|r   •   Lv 60 = |cffffffff300|r")
+
+    local activeStep, activeIdx = FindActiveStep(LOCKPICKING_GUIDE, curSkill, curMax)
+    if not selectedLockpickIndex or not LOCKPICKING_GUIDE[selectedLockpickIndex] then
+        selectedLockpickIndex = activeIdx or 1
+    end
+    local displayStep = LOCKPICKING_GUIDE[selectedLockpickIndex] or activeStep
+
+    if displayStep then
+        lockpickingView.bannerText:SetText(string.format(
+            "Step %d-%d (Req Lv %d): |cffe6c052%s|r\nZone: |cffffffff%s|r\nTip: %s",
+            displayStep.min, displayStep.max, displayStep.reqLevel or 1,
+            GetLockpickStepName(displayStep), GetStepZones(displayStep), GetStepTip(displayStep)
+        ))
+    end
+
+    for _, r in ipairs(lockpickStepRows) do r:Hide() end
+    local y = 0
+    for i, step in ipairs(LOCKPICKING_GUIDE) do
+        local row = lockpickStepRows[i]
+        if not row then
+            row = CreateFrame("Button", nil, lockpickingView.scrollChild, BackdropTemplateMixin and "BackdropTemplate")
+            row:SetSize(830, 52); lockpickStepRows[i] = row
+            row.iconHolder = ns.UI:CreateFramedIcon(row, 32)
+            row.iconHolder:SetPoint("LEFT", 10, 0)
+            row.range = row:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); row.range:SetPoint("TOPLEFT", row.iconHolder, "TOPRIGHT", 10, 0)
+            row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); row.name:SetPoint("LEFT", row.range, "RIGHT", 12, 0)
+            row.lvl = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); row.lvl:SetPoint("TOPRIGHT", -10, -8)
+            row.zones = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); row.zones:SetPoint("TOPLEFT", row.range, "BOTTOMLEFT", 0, -5); row.zones:SetWidth(765); row.zones:SetJustifyH("LEFT")
+        end
+        local boxItemID = LOCKPICK_STEP_ICONS[i]
+        row.iconHolder.tex:SetTexture(boxItemID and SafeGetItemIcon(boxItemID) or "Interface\\Icons\\Spell_Nature_MoonKey")
+
+        local isSelected = (i == selectedLockpickIndex)
+        local isDone = (lp.knows and curSkill >= step.max)
+        local isCurrent = (lp.knows and curSkill >= step.min and curSkill < step.max) or (i == activeIdx)
+        ns.UI:ApplyBackdrop(row, isSelected and ns.UI.COLORS.active or ns.UI.COLORS.card, isSelected and ns.UI.COLORS.gold or ns.UI.COLORS.borderSoft, 8)
+        local tag = isDone and "|cff44dd66" or (isCurrent and "|cffffd700" or "|cffcccccc")
+        row.range:SetText(string.format("%s%d - %d|r", tag, step.min, step.max))
+        row.name:SetText(GetLockpickStepName(step) .. (isCurrent and "  |cffffd700[NOW]|r" or ""))
+        row.lvl:SetText(string.format("Req Level %d (Max %d)", step.reqLevel or 1, step.max))
+        row.zones:SetText("Location: |cffcccccc" .. GetStepZones(step) .. "|r  —  " .. GetStepTip(step))
+        row:SetScript("OnClick", function() selectedLockpickIndex = i; RefreshLockpickingView() end)
+        row:ClearAllPoints(); row:SetPoint("TOPLEFT", 0, -y)
+        y = y + 56; row:Show()
+    end
+    lockpickingView.scrollChild:SetHeight(math.max(y, 1))
+end 
+
+function ns:RegisterAnglerSubTab(builderFn, refreshFn)
+    Professions._anglerBuilder = builderFn
+    Professions._anglerRefresh = refreshFn
+end
+
+function ns:OpenProfessionGuide(profName, isGather)
+    ns:ShowMainWindow("Professions")
+    if profName == "Lockpicking" then
+        if profFrame and profFrame.SelectSubTab then profFrame.SelectSubTab("LOCKPICKING") end
+    elseif isGather then
+        selectedGatherProf = profName
+        if profFrame and profFrame.SelectSubTab then profFrame.SelectSubTab("GATHERING") end
+    else
+        selectedCraftProf = profName; selectedStepIndex = nil
+        if profFrame and profFrame.SelectSubTab then profFrame.SelectSubTab("CRAFTING") end
+    end
+end
+
+local function BuildProfessionsTab(parent)
+    local f = CreateFrame("Frame", nil, parent)
+    f:SetAllPoints()
+    profFrame = f
+
+    local subBtns = {}
+    local function SelectSubTab(key)
+        activeSubTab = key
+        for k, b in pairs(subBtns) do
+            if k == key then ns.UI:ApplyBackdrop(b, ns.UI.COLORS.active, ns.UI.COLORS.gold, 8); b.txt:SetTextColor(1, 0.85, 0.35)
+            else ns.UI:ApplyBackdrop(b, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8); b.txt:SetTextColor(0.8, 0.8, 0.8) end
+        end
+        gatheringView:SetShown(key == "GATHERING")
+        craftingView:SetShown(key == "CRAFTING")
+        lockpickingView:SetShown(key == "LOCKPICKING")
+        anglerHostView:SetShown(key == "ANGLER")
+        if key == "GATHERING" then RefreshGatheringView()
+        elseif key == "CRAFTING" then RefreshCraftingView()
+        elseif key == "LOCKPICKING" then RefreshLockpickingView()
+        elseif key == "ANGLER" then
+            if Professions._anglerBuilder and not Professions._anglerBuilt then Professions._anglerBuilder(anglerHostView); Professions._anglerBuilt = true end
+            if Professions._anglerRefresh then Professions._anglerRefresh() end
+        end
+    end
+    f.SelectSubTab = SelectSubTab
+
+    local prevSub
+    for _, tab in ipairs({
+        { key = "GATHERING", label = "Gathering" },
+        { key = "CRAFTING", label = "Crafting" },
+        { key = "LOCKPICKING", label = "Lockpicking" },
+        { key = "ANGLER", label = "Angler" },
+    }) do
+        local b = CreateFrame("Button", nil, f, BackdropTemplateMixin and "BackdropTemplate")
+        b:SetSize(98, 24)
+        if not prevSub then b:SetPoint("TOPLEFT", 14, -12) else b:SetPoint("LEFT", prevSub, "RIGHT", 6, 0) end
+        b.txt = b:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); b.txt:SetPoint("CENTER"); b.txt:SetText(tab.label)
+        b:SetScript("OnClick", function() SelectSubTab(tab.key) end)
+        subBtns[tab.key] = b; prevSub = b
+    end
+
+    local topHint = f:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    topHint:SetPoint("TOPRIGHT", -14, -18); topHint:SetText("Click a step to view mats  •  Right-Click to open profession")
+
+    -- CRAFTING SUB-VIEW
+    craftingView = CreateFrame("Frame", nil, f)
+    craftingView:SetPoint("TOPLEFT", 0, -40); craftingView:SetPoint("BOTTOMRIGHT", 0, 0); craftingView.profBtns = {}
+    for i = 1, 8 do
+        local card = CreateProfessionIconCard(craftingView, 206, 40)
+        card:SetPoint("TOPLEFT", 12 + ((i - 1) % 4) * 214, -4 - math.floor((i - 1) / 4) * 46)
+        craftingView.profBtns[i] = card
+    end
+
+    local cBanner = CreateFrame("Frame", nil, craftingView, BackdropTemplateMixin and "BackdropTemplate")
+    cBanner:SetPoint("TOPLEFT", 12, -98); cBanner:SetSize(854, 72); ns.UI:ApplyBackdrop(cBanner, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
+    craftingView.headerTitle = cBanner:CreateFontString(nil, "ARTWORK", "GameFontNormal"); craftingView.headerTitle:SetPoint("TOPLEFT", 12, -10)
+    craftingView.stepTitle = cBanner:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); craftingView.stepTitle:SetPoint("TOPLEFT", craftingView.headerTitle, "BOTTOMLEFT", 0, -6); craftingView.stepTitle:SetWidth(710); craftingView.stepTitle:SetJustifyH("LEFT"); craftingView.stepTitle:SetWordWrap(false)
+    craftingView.matsText = cBanner:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); craftingView.matsText:SetPoint("TOPLEFT", craftingView.stepTitle, "BOTTOMLEFT", 0, -6); craftingView.matsText:SetWidth(710); craftingView.matsText:SetJustifyH("LEFT")
+
+    craftingView.shopBtn = CreateFrame("Button", nil, cBanner, BackdropTemplateMixin and "BackdropTemplate")
+    craftingView.shopBtn:SetSize(112, 24); craftingView.shopBtn:SetPoint("TOPRIGHT", -12, -10)
+    ns.UI:ApplyBackdrop(craftingView.shopBtn, { 0.16, 0.25, 0.14, 0.95 }, { 0.35, 0.65, 0.35, 0.95 }, 8)
+    local st = craftingView.shopBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); st:SetPoint("CENTER"); st:SetText("Shopping List")
+
+    local cScroll = CreateFrame("ScrollFrame", nil, craftingView, "UIPanelScrollFrameTemplate")
+    cScroll:SetPoint("TOPLEFT", 12, -178); cScroll:SetPoint("BOTTOMRIGHT", -30, 12)
+    craftingView.scrollChild = CreateFrame("Frame", nil, cScroll); craftingView.scrollChild:SetSize(830, 1); cScroll:SetScrollChild(craftingView.scrollChild)
+
+    -- GATHERING SUB-VIEW
+    gatheringView = CreateFrame("Frame", nil, f)
+    gatheringView:SetPoint("TOPLEFT", 0, -40); gatheringView:SetPoint("BOTTOMRIGHT", 0, 0); gatheringView.profBtns = {}
+    for i = 1, 4 do
+        local card = CreateProfessionIconCard(gatheringView, 206, 40)
+        card:SetPoint("TOPLEFT", 12 + (i - 1) * 214, -4)
+        gatheringView.profBtns[i] = card
+    end
+
+    local gBanner = CreateFrame("Frame", nil, gatheringView, BackdropTemplateMixin and "BackdropTemplate")
+    gBanner:SetPoint("TOPLEFT", 12, -52); gBanner:SetSize(854, 76); ns.UI:ApplyBackdrop(gBanner, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
+    gatheringView.headerTitle = gBanner:CreateFontString(nil, "ARTWORK", "GameFontNormal"); gatheringView.headerTitle:SetPoint("TOPLEFT", 12, -10)
+    gatheringView.bannerText = gBanner:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); gatheringView.bannerText:SetPoint("TOPLEFT", gatheringView.headerTitle, "BOTTOMLEFT", 0, -6); gatheringView.bannerText:SetWidth(625); gatheringView.bannerText:SetJustifyH("LEFT")
+
+    local farmBtn = CreateFrame("Button", nil, gBanner, BackdropTemplateMixin and "BackdropTemplate")
+    farmBtn:SetSize(112, 22); farmBtn:SetPoint("TOPRIGHT", -10, -10)
+    farmBtn.txt = farmBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); farmBtn.txt:SetPoint("CENTER")
+    farmBtn:SetScript("OnClick", function()
+        if farming.active then farming.elapsedBeforePause = GetFarmElapsed(); farming.active = false; RefreshFarmingWindow()
+        else ns:ToggleFarmingSession(true) end
+        gatheringView.UpdateFarmButton()
+    end)
+    gatheringView.UpdateFarmButton = function()
+        if farming.active then ns.UI:ApplyBackdrop(farmBtn, { 0.35, 0.14, 0.12, 0.95 }, { 0.85, 0.35, 0.30, 0.95 }, 8); farmBtn.txt:SetText("Stop Farming")
+        else ns.UI:ApplyBackdrop(farmBtn, { 0.16, 0.25, 0.14, 0.95 }, { 0.35, 0.65, 0.35, 0.95 }, 8); farmBtn.txt:SetText("Start Farming") end
+    end
+    gatheringView.UpdateFarmButton()
+
+    local ZONE_MAP_IDS = {
+        ["Durotar"] = 1411, ["Mulgore"] = 1412, ["Barrens"] = 1413, ["Alterac"] = 1416,
+        ["Arathi"] = 1417, ["Badlands"] = 1418, ["Blasted Lands"] = 1419, ["Tirisfal"] = 1420,
+        ["Silverpine"] = 1421, ["Western Plaguelands"] = 1422, ["Eastern Plaguelands"] = 1423,
+        ["Hillsbrad"] = 1424, ["Hinterlands"] = 1425, ["Dun Morogh"] = 1426, ["Searing Gorge"] = 1427,
+        ["Burning Steppes"] = 1428, ["Elwynn"] = 1429, ["Duskwood"] = 1431, ["Loch Modan"] = 1432,
+        ["Redridge"] = 1433, ["Stranglethorn"] = 1434, ["Swamp of Sorrows"] = 1435, ["Westfall"] = 1436,
+        ["Wetlands"] = 1437, ["Teldrassil"] = 1438, ["Darkshore"] = 1439, ["Ashenvale"] = 1440,
+        ["Thousand Needles"] = 1441, ["Stonetalon"] = 1442, ["Desolace"] = 1443, ["Feralas"] = 1444,
+        ["Dustwallow"] = 1445, ["Tanaris"] = 1446, ["Azshara"] = 1447, ["Felwood"] = 1448,
+        ["Un'Goro"] = 1449, ["Moonglade"] = 1450, ["Silithus"] = 1451, ["Winterspring"] = 1452,
+    }
+    local function OpenFirstMatchingZoneMap(txt)
+        local targetID, bestPos = nil, math.huge
+        for zName, id in pairs(ZONE_MAP_IDS) do
+            local pos = txt:find(zName, 1, true)
+            if pos and pos < bestPos then
+                bestPos = pos
+                targetID = id
+            end
+        end
+        if ToggleWorldMap then ToggleWorldMap() end
+        if targetID and WorldMapFrame and WorldMapFrame.SetMapID then pcall(WorldMapFrame.SetMapID, WorldMapFrame, targetID) end
+    end
+
+    local mapBtn = CreateFrame("Button", nil, gBanner, BackdropTemplateMixin and "BackdropTemplate")
+    mapBtn:SetSize(86, 22); mapBtn:SetPoint("RIGHT", farmBtn, "LEFT", -6, 0); ns.UI:ApplyBackdrop(mapBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
+    local mbt = mapBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); mbt:SetPoint("CENTER"); mbt:SetText("Open Map")
+    mapBtn:SetScript("OnClick", function() OpenFirstMatchingZoneMap(gatheringView.bannerText:GetText() or "") end)
+
+    local gScroll = CreateFrame("ScrollFrame", nil, gatheringView, "UIPanelScrollFrameTemplate")
+    gScroll:SetPoint("TOPLEFT", 12, -136); gScroll:SetPoint("BOTTOMRIGHT", -30, 12)
+    gatheringView.scrollChild = CreateFrame("Frame", nil, gScroll); gatheringView.scrollChild:SetSize(830, 1); gScroll:SetScrollChild(gatheringView.scrollChild)
+
+    -- LOCKPICKING SUB-VIEW
+    lockpickingView = CreateFrame("Frame", nil, f)
+    lockpickingView:SetPoint("TOPLEFT", 0, -40); lockpickingView:SetPoint("BOTTOMRIGHT", 0, 0)
+
+    local lpBanner = CreateFrame("Frame", nil, lockpickingView, BackdropTemplateMixin and "BackdropTemplate")
+    lpBanner:SetPoint("TOPLEFT", 12, -8); lpBanner:SetSize(854, 98); ns.UI:ApplyBackdrop(lpBanner, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
+    lockpickingView.headerTitle = lpBanner:CreateFontString(nil, "ARTWORK", "GameFontNormal"); lockpickingView.headerTitle:SetPoint("TOPLEFT", 12, -10)
+    lockpickingView.capText = lpBanner:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); lockpickingView.capText:SetPoint("TOPLEFT", lockpickingView.headerTitle, "BOTTOMLEFT", 0, -4)
+    lockpickingView.bannerText = lpBanner:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); lockpickingView.bannerText:SetPoint("TOPLEFT", lockpickingView.capText, "BOTTOMLEFT", 0, -6); lockpickingView.bannerText:SetWidth(735); lockpickingView.bannerText:SetJustifyH("LEFT")
+
+    local lpMapBtn = CreateFrame("Button", nil, lpBanner, BackdropTemplateMixin and "BackdropTemplate")
+    lpMapBtn:SetSize(86, 22); lpMapBtn:SetPoint("TOPRIGHT", -10, -10); ns.UI:ApplyBackdrop(lpMapBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
+    local lpmbt = lpMapBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); lpmbt:SetPoint("CENTER"); lpmbt:SetText("Open Map")
+    lpMapBtn:SetScript("OnClick", function() OpenFirstMatchingZoneMap(lockpickingView.bannerText:GetText() or "") end)
+
+    local lpScroll = CreateFrame("ScrollFrame", nil, lockpickingView, "UIPanelScrollFrameTemplate")
+    lpScroll:SetPoint("TOPLEFT", 12, -114); lpScroll:SetPoint("BOTTOMRIGHT", -30, 12)
+    lockpickingView.scrollChild = CreateFrame("Frame", nil, lpScroll); lockpickingView.scrollChild:SetSize(830, 1); lpScroll:SetScrollChild(lockpickingView.scrollChild)
+
+    anglerHostView = CreateFrame("Frame", nil, f)
+    anglerHostView:SetPoint("TOPLEFT", 0, -40); anglerHostView:SetPoint("BOTTOMRIGHT", 0, 0)
+    local placeholder = anglerHostView:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); placeholder:SetPoint("TOPLEFT", 16, -16)
+    placeholder:SetText("Angler fishing suite will appear here once Modules\\Angler.lua is enabled."); placeholder:SetTextColor(0.7, 0.7, 0.7)
+
+    SelectSubTab("CRAFTING")
+    f:SetScript("OnShow", function() SelectSubTab(activeSubTab) end)
+    return f
+end
+
+local function BuildSuggestionsTab(parent)
+    local f = CreateFrame("Frame", nil, parent)
+    f:SetAllPoints()
+
+    local title = f:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    title:SetPoint("TOPLEFT", 16, -14)
+    title:SetText("Suggestions & Next Steps")
+
+    local sub = f:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    sub:SetPoint("LEFT", title, "RIGHT", 14, 0)
+    sub:SetText("What you should work on right now across your professions, secondaries & Lockpicking.")
+    sub:SetTextColor(0.7, 0.7, 0.7)
+
+    local scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", 12, -44)
+    scroll:SetPoint("BOTTOMRIGHT", -30, 12)
+    local scrollChild = CreateFrame("Frame", nil, scroll)
+    scrollChild:SetSize(830, 1)
+    scroll:SetScrollChild(scrollChild)
+
+    local function RefreshSuggestions()
+        local list = ns:GetNextStepSuggestions()
+        for _, r in ipairs(suggRows) do r:Hide() end
+        local y = 0
+        for i, item in ipairs(list) do
+            local row = suggRows[i]
+            if not row then
+                row = CreateFrame("Button", nil, scrollChild, BackdropTemplateMixin and "BackdropTemplate")
+                row:SetSize(830, 64)
+                suggRows[i] = row
+                row.icon = row:CreateTexture(nil, "ARTWORK")
+                row.icon:SetSize(32, 32)
+                row.icon:SetPoint("LEFT", 12, 0)
+                row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+                row.title = row:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+                row.title:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 12, 4)
+                row.title:SetWidth(640)
+                row.title:SetJustifyH("LEFT")
+
+                row.detail = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+                row.detail:SetPoint("TOPLEFT", row.title, "BOTTOMLEFT", 0, -4)
+                row.detail:SetWidth(640)
+                row.detail:SetJustifyH("LEFT")
+
+                row.extra = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+                row.extra:SetPoint("TOPLEFT", row.detail, "BOTTOMLEFT", 0, -4)
+                row.extra:SetWidth(640)
+                row.extra:SetJustifyH("LEFT")
+
+                row.shopBtn = CreateFrame("Button", nil, row, BackdropTemplateMixin and "BackdropTemplate")
+                row.shopBtn:SetSize(106, 22)
+                row.shopBtn:SetPoint("TOPRIGHT", -12, -10)
+                ns.UI:ApplyBackdrop(row.shopBtn, { 0.16, 0.25, 0.14, 0.95 }, { 0.35, 0.65, 0.35, 0.95 }, 6)
+                local st = row.shopBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+                st:SetPoint("CENTER")
+                st:SetText("Shopping List")
+
+                row.openTxt = row:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+                row.openTxt:SetPoint("BOTTOMRIGHT", -14, 10)
+                row.openTxt:SetText("OPEN GUIDE >")
+            end
+
+            ns.UI:ApplyBackdrop(row, ns.UI.COLORS.card, item.unlearned and ns.UI.COLORS.borderSoft or ns.UI.COLORS.border, 8)
+            row.icon:SetTexture(item.icon or 134400)
+            row.title:SetText(item.title)
+            row.detail:SetText(item.detail)
+
+            if item.mats and #item.mats > 0 then
+                local matParts = {}
+                for _, m in ipairs(item.mats) do
+                    local have = SafeGetItemCount(m.id)
+                    table.insert(matParts, string.format("%s%s %d/%d|r", have >= m.qty and "|cff44dd66" or "|cffffffff", m.name, have, m.qty))
+                end
+                row.extra:SetText("Materials: " .. table.concat(matParts, "   •   "))
+                row.shopBtn:Show()
+                row.shopBtn:SetScript("OnClick", function()
+                    if not ns.TrackItem then return end
+                    for _, m in ipairs(item.mats) do
+                        ns:TrackItem(m.id, m.qty, item.stepName or item.profName)
+                    end
+                end)
+            elseif item.tip and item.tip ~= "" then
+                row.extra:SetText("Tip: " .. item.tip)
+                row.shopBtn:Hide()
+            else
+                row.extra:SetText("Click to view trainer locations & step-by-step guide.")
+                row.shopBtn:Hide()
+            end
+
+            row:SetScript("OnClick", function()
+                ns:OpenProfessionGuide(item.profName, item.isGather)
+            end)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, -y)
+            y = y + 70
+            row:Show()
+        end
+        scrollChild:SetHeight(math.max(y, 1))
+    end
+
+    f:SetScript("OnShow", RefreshSuggestions)
+    Professions._refreshSuggestions = RefreshSuggestions
+    return f
+end
+
+local lootFrame = CreateFrame("Frame")
+lootFrame:SetScript("OnEvent", function(_, event, msg)
+    if event ~= "CHAT_MSG_LOOT" or not farming.active then return end
+    if issecretvalue and issecretvalue(msg) then return end
+    if not msg or not msg:find("You receive", 1, true) then return end
+
+    local link = msg:match("(|c%x+|Hitem:[^|]+|h%[[^%]]+%]|h|r)") or msg:match("(|Hitem:[^|]+|h%[[^%]]+%]|h)")
+    if not link then return end
+    local itemID = tonumber(link:match("item:(%d+)"))
+    if not itemID then return end
+
+    local qty = tonumber(msg:match("x(%d+)")) or 1
+    local name, _, _, _, _, _, _, _, _, tex = C_Item.GetItemInfo(itemID)
+    local unitPrice = GetAuctionOrVendorPrice(itemID, link)
+
+    if not farming.items[itemID] then
+        farming.items[itemID] = { itemID = itemID, name = name or ("Item #" .. itemID), link = link, icon = tex or SafeGetItemIcon(itemID), count = 0, unitPrice = unitPrice }
+    end
+    farming.items[itemID].count = farming.items[itemID].count + qty
+    farming.totalItems = farming.totalItems + qty
+    farming.totalValue = farming.totalValue + (unitPrice * qty)
+    RefreshFarmingWindow()
+end)
+
+function Professions:OnEnable()
+    lootFrame:RegisterEvent("CHAT_MSG_LOOT")
+    ns:RegisterTab("Professions", BuildProfessionsTab, function()
+        if profFrame and profFrame.SelectSubTab then profFrame.SelectSubTab(activeSubTab) end
+    end)
+    ns:RegisterTab("Suggestions", BuildSuggestionsTab, function()
+        if Professions._refreshSuggestions then Professions._refreshSuggestions() end
+    end)
+end
+
+function Professions:OnDisable()
+    lootFrame:UnregisterAllEvents()
+end
