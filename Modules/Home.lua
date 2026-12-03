@@ -14,17 +14,17 @@ local GATHER_SET = {
 local BACKDROP_DIR = "Interface\\AddOns\\JimJim\\Media\\Backdrops\\"
 
 local BACKDROP_DEFS = {
-    NightElf = { label = "Teldrassil",    title = "Teldrassil Moonwell Shrine", tex = BACKDROP_DIR .. "NightElf", faction = "Alliance" },
-    Gnome    = { label = "Gnomeregan",    title = "Gnomeregan Workshop",        tex = BACKDROP_DIR .. "Gnome",    faction = "Alliance" },
-    Human    = { label = "Stormwind",     title = "Stormwind Cathedral",        tex = BACKDROP_DIR .. "Human",    faction = "Alliance" },
-    Dwarf    = { label = "Ironforge",     title = "Ironforge Great Forge",      tex = BACKDROP_DIR .. "Dwarf",    faction = "Alliance" },
-    Orc      = { label = "Orgrimmar",     title = "Orgrimmar Canyon",           tex = BACKDROP_DIR .. "Orc",      faction = "Horde" },
-    Undead   = { label = "Undercity",     title = "Undercity Crypt",            tex = BACKDROP_DIR .. "Undead",   faction = "Horde" },
-    Tauren   = { label = "Thunder Bluff", title = "Thunder Bluff Mesa",         tex = BACKDROP_DIR .. "Tauren",   faction = "Horde" },
-    Troll    = { label = "Echo Isles",    title = "Echo Isles Shrine",          tex = BACKDROP_DIR .. "Troll",    faction = "Horde" },
-    Skyborne = { label = "Zephras Isles", title = "Zephras Isles Sanctuary",    tex = BACKDROP_DIR .. "Skyborne", faction = "Neutral" },
-    Horde    = { label = "Horde Hall",    title = "Grommash Hold War Hall",     tex = BACKDROP_DIR .. "Horde",    faction = "Horde" },
-    Fishing  = { label = "Moonlit Pier",  title = "Moonlit Fishing Pier",       tex = BACKDROP_DIR .. "Fishing",  faction = "Neutral" },
+    NightElf = { label = "Teldrassil",    title = "Teldrassil Moonwell Shrine", tex = BACKDROP_DIR .. "NightElf.tga", faction = "Alliance" },
+    Gnome    = { label = "Gnomeregan",    title = "Gnomeregan Workshop",        tex = BACKDROP_DIR .. "Gnome.tga",    faction = "Alliance" },
+    Human    = { label = "Stormwind",     title = "Stormwind Cathedral",        tex = BACKDROP_DIR .. "Human.tga",    faction = "Alliance" },
+    Dwarf    = { label = "Ironforge",     title = "Ironforge Great Forge",      tex = BACKDROP_DIR .. "Dwarf.tga",    faction = "Alliance" },
+    Orc      = { label = "Orgrimmar",     title = "Orgrimmar Canyon",           tex = BACKDROP_DIR .. "Orc.tga",      faction = "Horde" },
+    Undead   = { label = "Undercity",     title = "Undercity Crypt",            tex = BACKDROP_DIR .. "Undead.tga",   faction = "Horde" },
+    Tauren   = { label = "Thunder Bluff", title = "Thunder Bluff Mesa",         tex = BACKDROP_DIR .. "Tauren.tga",   faction = "Horde" },
+    Troll    = { label = "Echo Isles",    title = "Echo Isles Shrine",          tex = BACKDROP_DIR .. "Troll.tga",    faction = "Horde" },
+    Skyborne = { label = "Zephras Isles", title = "Zephras Isles Sanctuary",    tex = BACKDROP_DIR .. "Skyborne.tga", faction = "Neutral" },
+    Horde    = { label = "Horde Hall",    title = "Grommash Hold War Hall",     tex = BACKDROP_DIR .. "Horde.tga",    faction = "Horde" },
+    Fishing  = { label = "Moonlit Pier",  title = "Moonlit Fishing Pier",       tex = BACKDROP_DIR .. "Fishing.tga",  faction = "Neutral" },
 }
 
 local ALL_BACKDROP_ORDER = {
@@ -316,33 +316,45 @@ local function BuildHomeTab(parent)
     modelCard:SetSize(218, 352)
     ns.UI:ApplyBackdrop(modelCard, { 0.06, 0.055, 0.05, 0.98 }, ns.UI.COLORS.borderSoft, 10)
 
-    local backdropTex = modelCard:CreateTexture(nil, "BACKGROUND", nil, 0)
-    backdropTex:SetPoint("TOPLEFT", 4, -4)
-    backdropTex:SetPoint("BOTTOMRIGHT", -4, 4)
+    -- Dedicated child frame so the backdrop texture always renders ABOVE modelCard's BackdropTemplate fill and BEHIND PlayerModel
+    local bgFrame = CreateFrame("Frame", nil, modelCard)
+    bgFrame:SetPoint("TOPLEFT", 4, -4)
+    bgFrame:SetPoint("BOTTOMRIGHT", -4, 4)
+    bgFrame:SetFrameLevel((modelCard:GetFrameLevel() or 1) + 1)
+
+    local backdropTex = bgFrame:CreateTexture(nil, "BACKGROUND")
+    backdropTex:SetAllPoints()
     backdropTex:SetTexCoord(0, 1, 0, 1)
 
-    local atmosGlow = modelCard:CreateTexture(nil, "BACKGROUND", nil, 1)
-    atmosGlow:SetPoint("BOTTOMLEFT", 4, 4)
-    atmosGlow:SetPoint("BOTTOMRIGHT", -4, 4)
+    local atmosGlow = bgFrame:CreateTexture(nil, "ARTWORK")
+    atmosGlow:SetPoint("BOTTOMLEFT", 0, 0)
+    atmosGlow:SetPoint("BOTTOMRIGHT", 0, 0)
     atmosGlow:SetHeight(140)
     atmosGlow:SetBlendMode("ADD")
     atmosGlow:Hide()
 
-    local bottomScrim = modelCard:CreateTexture(nil, "BORDER", nil, 1)
-    bottomScrim:SetPoint("BOTTOMLEFT", 4, 4)
-    bottomScrim:SetPoint("BOTTOMRIGHT", -4, 4)
-    bottomScrim:SetHeight(38)
-    ApplyVerticalGradient(bottomScrim, 0.04, 0.035, 0.03, 0.88, 0.04, 0.035, 0.03, 0.0)
-
-    local factionAccent = modelCard:CreateTexture(nil, "OVERLAY")
-    factionAccent:SetPoint("TOPLEFT", 5, -5)
-    factionAccent:SetPoint("TOPRIGHT", -5, -5)
-    factionAccent:SetHeight(2)
-
     local model = CreateFrame("PlayerModel", nil, modelCard)
     model:SetPoint("TOPLEFT", 6, -7)
     model:SetPoint("BOTTOMRIGHT", -6, 26)
+    model:SetFrameLevel((bgFrame:GetFrameLevel() or 2) + 1)
     model:SetUnit("player")
+    if model.SetAnimation then pcall(model.SetAnimation, model, 0) end
+
+    local overlayFrame = CreateFrame("Frame", nil, modelCard)
+    overlayFrame:SetPoint("TOPLEFT", 4, -4)
+    overlayFrame:SetPoint("BOTTOMRIGHT", -4, 4)
+    overlayFrame:SetFrameLevel((model:GetFrameLevel() or 3) + 2)
+
+    local bottomScrim = overlayFrame:CreateTexture(nil, "BACKGROUND")
+    bottomScrim:SetPoint("BOTTOMLEFT", 0, 0)
+    bottomScrim:SetPoint("BOTTOMRIGHT", 0, 0)
+    bottomScrim:SetHeight(38)
+    ApplyVerticalGradient(bottomScrim, 0.04, 0.035, 0.03, 0.88, 0.04, 0.035, 0.03, 0.0)
+
+    local factionAccent = overlayFrame:CreateTexture(nil, "OVERLAY")
+    factionAccent:SetPoint("TOPLEFT", 1, -1)
+    factionAccent:SetPoint("TOPRIGHT", -1, -1)
+    factionAccent:SetHeight(2)
 
     local facing = 0
     local lastX = 0
@@ -700,13 +712,16 @@ local function BuildHomeTab(parent)
         end)
     end
 
-    local function Refresh(onTabShow)
+    local function Refresh(onTabShow, equipChanged)
         if onTabShow then
             model:SetUnit("player")
             facing = 0
             if model.SetFacing then model:SetFacing(0) end
-        elseif model and model.RefreshUnit then
-            model:RefreshUnit()
+            if model.SetAnimation then pcall(model.SetAnimation, model, 0) end
+        elseif equipChanged then
+            model:SetUnit("player")
+            if model.SetFacing then model:SetFacing(facing) end
+            if model.SetAnimation then pcall(model.SetAnimation, model, 0) end
         end
         UpdateBackdrop(onTabShow == true)
 
@@ -825,7 +840,7 @@ homeEv:SetScript("OnEvent", function(_, event, unit)
     if not Home._enabled then return end
     if event == "UNIT_AURA" and unit ~= "player" then return end
     if Home._refresh and ns.mainFrame and ns.mainFrame:IsShown() and ns.activeTab == "Home" then
-        Home._refresh(false)
+        Home._refresh(false, event == "PLAYER_EQUIPMENT_CHANGED")
     end
 end)
 
