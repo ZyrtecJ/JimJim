@@ -343,15 +343,15 @@ local function BuildHomeTab(parent)
     atmosGlow:Hide()
 
     local model = CreateFrame("PlayerModel", nil, modelCard)
-    model:SetPoint("TOPLEFT", 6, -42)
-    model:SetPoint("BOTTOMRIGHT", -6, 4)
+    model:SetPoint("TOPLEFT", 6, -32)
+    model:SetPoint("BOTTOMRIGHT", -6, 14)
     model:SetFrameLevel((bgFrame:GetFrameLevel() or 2) + 1)
 
     local facing = 0
     local lastX = 0
     local function SetupPlayerModel(resetFacing)
         model:SetUnit("player")
-        if model.SetPosition then pcall(model.SetPosition, model, 0, 0, -0.12) end
+        if model.SetPosition then pcall(model.SetPosition, model, 0, 0, -0.08) end
         if model.SetAnimation then pcall(model.SetAnimation, model, 0) end
         if resetFacing then
             facing = 0
