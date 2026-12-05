@@ -456,9 +456,9 @@ end
 -- CUSTOMIZABLE 1-KEY BINDING (CAST + REEL)
 -- =========================
 local function StopKeyCapture()
-    if not listeningForKey then return end
     listeningForKey = false
     if keyBindBtn then
+        keyBindBtn:SetScript("OnKeyDown", nil)
         keyBindBtn:EnableKeyboard(false)
         if keyBindBtn.SetPropagateKeyboardInput and not (InCombatLockdown and InCombatLockdown()) then
             pcall(keyBindBtn.SetPropagateKeyboardInput, keyBindBtn, true)
@@ -692,6 +692,10 @@ local function CreateFishingWidget()
     keyBindBtn = CreateFrame("Button", nil, f, BackdropTemplateMixin and "BackdropTemplate")
     keyBindBtn:SetSize(112, 22)
     keyBindBtn:SetPoint("BOTTOMRIGHT", -10, 8)
+    keyBindBtn:EnableKeyboard(false)
+    if keyBindBtn.SetPropagateKeyboardInput then
+        pcall(keyBindBtn.SetPropagateKeyboardInput, keyBindBtn, true)
+    end
     ns.UI:ApplyBackdrop(keyBindBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
     keyBindBtn.txt = keyBindBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
     keyBindBtn.txt:SetPoint("CENTER")
@@ -709,6 +713,24 @@ local function CreateFishingWidget()
         ns:Print("Fishing 1-key bound to: |cffe6c052" .. FormatKeyName(db.fishKey) .. "|r")
     end
 
+    -- Attached ONLY while actively listening for a new keybind; leaving OnKeyDown attached
+    -- implicitly enables keyboard capture and blocks all movement/UI hotkeys in WoW!
+    local function OnKeyCaptureKeyDown(self, key)
+        if not listeningForKey then
+            StopKeyCapture()
+            return
+        end
+        if key == "LSHIFT" or key == "RSHIFT" or key == "LCTRL" or key == "RCTRL" or key == "LALT" or key == "RALT" or key == "UNKNOWN" then
+            return
+        end
+        if key == "ESCAPE" then
+            StopKeyCapture()
+            UpdateFishKeyBinding()
+            return
+        end
+        SaveCapturedBind(key)
+    end
+
     keyBindBtn:SetScript("OnClick", function(self)
         if InCombatLockdown and InCombatLockdown() then
             ns:Print("Cannot change keybind during combat.")
@@ -723,23 +745,11 @@ local function CreateFishingWidget()
         lastBindMode = nil
         UpdateFishKeyBinding()
         self.txt:SetText("|cffffd700Press key...|r")
+        self:SetScript("OnKeyDown", OnKeyCaptureKeyDown)
         self:EnableKeyboard(true)
         if self.SetPropagateKeyboardInput then
             pcall(self.SetPropagateKeyboardInput, self, false)
         end
-    end)
-
-    keyBindBtn:SetScript("OnKeyDown", function(_, key)
-        if not listeningForKey then return end
-        if key == "LSHIFT" or key == "RSHIFT" or key == "LCTRL" or key == "RCTRL" or key == "LALT" or key == "RALT" or key == "UNKNOWN" then
-            return
-        end
-        if key == "ESCAPE" then
-            StopKeyCapture()
-            UpdateFishKeyBinding()
-            return
-        end
-        SaveCapturedBind(key)
     end)
 
     keyBindBtn:SetScript("OnMouseDown", function(_, button)
@@ -1448,6 +1458,9 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
         end
 
     elseif event == "PLAYER_REGEN_ENABLED" then
+        if not listeningForKey and keyBindBtn and keyBindBtn.SetPropagateKeyboardInput then
+            pcall(keyBindBtn.SetPropagateKeyboardInput, keyBindBtn, true)
+        end
         if swapBackAfterCombat and db.swapBack then
             swapBackAfterCombat = false
             EquipGearSet("fishingGear", false)
