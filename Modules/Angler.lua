@@ -267,27 +267,55 @@ end
 -- =========================
 -- LOUDER SPLASH AUDIO (Crash-Safe Persisted CVars)
 -- =========================
+local function SafeGetCVar(name)
+    if C_CVar and C_CVar.GetCVar then return C_CVar.GetCVar(name) end
+    if GetCVar then return GetCVar(name) end
+    return nil
+end
+
+local function SafeSetCVar(name, value)
+    if C_CVar and C_CVar.SetCVar then
+        return pcall(C_CVar.SetCVar, name, tostring(value))
+    elseif SetCVar then
+        return pcall(SetCVar, name, tostring(value))
+    end
+    return false
+end
+
 local function EnableLouderSplash(forceManual)
     local db = GetDB()
     if (not forceManual and not db.louderSplash) or splashActive then return end
     splashActive = true
     if JimJimDB and not JimJimDB.anglerSavedCVars then
         JimJimDB.anglerSavedCVars = {
-            sfx = GetCVar("Sound_SFXVolume"),
-            music = GetCVar("Sound_MusicVolume"),
-            amb = GetCVar("Sound_AmbienceVolume"),
-            bg = GetCVar("Sound_EnableSoundWhenGameIsInBG"),
+            sfx        = SafeGetCVar("Sound_SFXVolume"),
+            music      = SafeGetCVar("Sound_MusicVolume"),
+            amb        = SafeGetCVar("Sound_AmbienceVolume"),
+            dialog     = SafeGetCVar("Sound_DialogVolume"),
+            enSfx      = SafeGetCVar("Sound_EnableSFX"),
+            enMusic    = SafeGetCVar("Sound_EnableMusic"),
+            enAmb      = SafeGetCVar("Sound_EnableAmbience"),
+            enDialog   = SafeGetCVar("Sound_EnableDialog"),
+            bg         = SafeGetCVar("Sound_EnableSoundWhenGameIsInBG"),
         }
     end
-    pcall(SetCVar, "Sound_SFXVolume", "1.0")
-    pcall(SetCVar, "Sound_MusicVolume", "0")
-    pcall(SetCVar, "Sound_AmbienceVolume", "0")
+    SafeSetCVar("Sound_EnableSFX", "1")
+    SafeSetCVar("Sound_SFXVolume", "1.0")
+    SafeSetCVar("Sound_MusicVolume", "0")
+    SafeSetCVar("Sound_EnableMusic", "0")
+    SafeSetCVar("Sound_AmbienceVolume", "0")
+    SafeSetCVar("Sound_EnableAmbience", "0")
+    SafeSetCVar("Sound_DialogVolume", "0")
+    SafeSetCVar("Sound_EnableDialog", "0")
     if db.bgSound then
-        pcall(SetCVar, "Sound_EnableSoundWhenGameIsInBG", "1")
+        SafeSetCVar("Sound_EnableSoundWhenGameIsInBG", "1")
+    end
+    if forceManual then
+        ns:Print("|cff44dd66Louder Splash ON|r (Music, Ambience & Dialog muted; SFX set to 100%).")
     end
 end
 
-local function RestoreSplashAudio(forceFromSaved)
+local function RestoreSplashAudio(forceFromSaved, announce)
     local saved = JimJimDB and JimJimDB.anglerSavedCVars
     if not saved then
         splashActive = false
@@ -295,19 +323,25 @@ local function RestoreSplashAudio(forceFromSaved)
     end
     if not splashActive and not forceFromSaved then return end
     splashActive = false
-    pcall(SetCVar, "Sound_SFXVolume", saved.sfx or "0.5")
-    pcall(SetCVar, "Sound_MusicVolume", saved.music or "0.4")
-    pcall(SetCVar, "Sound_AmbienceVolume", saved.amb or "0.4")
-    if saved.bg then
-        pcall(SetCVar, "Sound_EnableSoundWhenGameIsInBG", saved.bg)
-    end
+    if saved.sfx      ~= nil then SafeSetCVar("Sound_SFXVolume", saved.sfx) end
+    if saved.music    ~= nil then SafeSetCVar("Sound_MusicVolume", saved.music) end
+    if saved.amb      ~= nil then SafeSetCVar("Sound_AmbienceVolume", saved.amb) end
+    if saved.dialog   ~= nil then SafeSetCVar("Sound_DialogVolume", saved.dialog) end
+    if saved.enSfx    ~= nil then SafeSetCVar("Sound_EnableSFX", saved.enSfx) end
+    if saved.enMusic  ~= nil then SafeSetCVar("Sound_EnableMusic", saved.enMusic) end
+    if saved.enAmb    ~= nil then SafeSetCVar("Sound_EnableAmbience", saved.enAmb) end
+    if saved.enDialog ~= nil then SafeSetCVar("Sound_EnableDialog", saved.enDialog) end
+    if saved.bg       ~= nil then SafeSetCVar("Sound_EnableSoundWhenGameIsInBG", saved.bg) end
     JimJimDB.anglerSavedCVars = nil
+    if announce then
+        ns:Print("Louder Splash OFF (audio settings restored).")
+    end
 end
 
 local function RestoreSoftInteractCVar()
-    if JimJimDB and JimJimDB.anglerSavedSoftInteract ~= nil and SetCVar then
+    if JimJimDB and JimJimDB.anglerSavedSoftInteract ~= nil then
         if InCombatLockdown and InCombatLockdown() then return false end
-        pcall(SetCVar, "SoftTargetInteract", JimJimDB.anglerSavedSoftInteract)
+        SafeSetCVar("SoftTargetInteract", JimJimDB.anglerSavedSoftInteract)
         JimJimDB.anglerSavedSoftInteract = nil
         return true
     end
@@ -485,15 +519,15 @@ local function UpdateFishKeyBinding()
 
     ClearOverrideBindings(keyOwner)
     if wantMode == "INTERACT" then
-        if JimJimDB and JimJimDB.anglerSavedSoftInteract == nil and GetCVar then
-            JimJimDB.anglerSavedSoftInteract = GetCVar("SoftTargetInteract")
-            pcall(SetCVar, "SoftTargetInteract", "3")
+        if JimJimDB and JimJimDB.anglerSavedSoftInteract == nil then
+            JimJimDB.anglerSavedSoftInteract = SafeGetCVar("SoftTargetInteract")
+            SafeSetCVar("SoftTargetInteract", "3")
         end
         SetOverrideBinding(keyOwner, true, key, "INTERACTTARGET")
     elseif wantMode == "CAST" then
-        if JimJimDB and JimJimDB.anglerSavedSoftInteract == nil and GetCVar then
-            JimJimDB.anglerSavedSoftInteract = GetCVar("SoftTargetInteract")
-            pcall(SetCVar, "SoftTargetInteract", "3")
+        if JimJimDB and JimJimDB.anglerSavedSoftInteract == nil then
+            JimJimDB.anglerSavedSoftInteract = SafeGetCVar("SoftTargetInteract")
+            SafeSetCVar("SoftTargetInteract", "3")
         end
         SetOverrideBindingSpell(keyOwner, true, key, GetFishingSpellName())
     else
@@ -545,8 +579,10 @@ local function RefreshWidget()
 
     if splashActive then
         ns.UI:SetBackdropColors(widgetFrame.splashBtn, ns.UI.COLORS.active, ns.UI.COLORS.gold)
+        widgetFrame.splashBtn.lbl:SetText("|cffe6c052Splash|r")
     else
         ns.UI:SetBackdropColors(widgetFrame.splashBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft)
+        widgetFrame.splashBtn.lbl:SetText("Splash")
     end
 
     local elapsed = session.startTime and math.max(1, GetTime() - session.startTime) or 0
@@ -656,9 +692,17 @@ local function CreateFishingWidget()
     f.splashBtn.lbl:SetPoint("CENTER")
     f.splashBtn.lbl:SetText("Splash")
     f.splashBtn:SetScript("OnClick", function()
-        if splashActive then RestoreSplashAudio() else EnableLouderSplash(true) end
+        if splashActive then RestoreSplashAudio(false, true) else EnableLouderSplash(true) end
         RefreshWidget()
     end)
+    f.splashBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText("Louder Splash Audio", 1, 0.85, 0.35)
+        GameTooltip:AddLine("Mutes Music, Ambience & Dialog and sets SFX to 100% so the fishing splash stands out.", 0.85, 0.85, 0.85, true)
+        GameTooltip:AddLine("Click to toggle. Restores your original audio automatically when you stop fishing.", 0.65, 0.85, 1.0, true)
+        GameTooltip:Show()
+    end)
+    f.splashBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     f.statsText = f:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     f.statsText:SetPoint("TOPLEFT", 12, -68)
@@ -786,6 +830,7 @@ local function CreateFishingWidget()
                 AutoSaveGearByState()
             end
         end
+        EnableLouderSplash(false)
         RefreshWidget()
         C_Timer.After(0.35, RefreshWidget)
     end)
@@ -1295,7 +1340,7 @@ local function BuildAnglerUI(host)
             end
         end)
     end
-    AddSoundCB("Louder splash while fishing (100% SFX, mute Music & Ambience)", "louderSplash", 0)
+    AddSoundCB("Louder splash while fishing (100% SFX, mute Music, Ambience & Dialog)", "louderSplash", 0)
     AddSoundCB("Enable sound when game is in the background", "bgSound", -30)
     AddSoundCB("Play chime when you catch a fish", "catchSound", -60)
     AddSoundCB("Warn when your lure expires", "lureAlert", -90)
@@ -1438,7 +1483,8 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
                 f:Show()
                 f:Raise()
             end
-        elseif not poleOn then
+            EnableLouderSplash(false)
+        elseif not poleOn and not isAutoSwapping then
             RestoreSplashAudio()
         end
         RefreshWidget()
