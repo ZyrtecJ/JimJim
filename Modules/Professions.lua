@@ -1020,7 +1020,7 @@ local function RefreshCraftingView()
         else
             row.range:SetText(string.format("%s%d - %d|r", tag, step.min, step.max))
         end
-        row.title:SetText(string.format("%s  x%d%s", step.name, step.qty, isCurrent and "  |cffffd700[NOW]|r" or ""))
+        row.title:SetText(string.format("%s  x%d%s", step.name, step.qty, isCurrent and "  |cffffd700[You are here]|r" or ""))
         row.source:SetText(GetFactionSource(step.source))
 
         row:ClearAllPoints(); row:SetPoint("TOPLEFT", 0, -y)
@@ -1135,7 +1135,7 @@ local function RefreshGatheringView()
         else
             row.range:SetText(string.format("%s%d - %d|r", tag, step.min, step.max))
         end
-        row.name:SetText(step.name .. (isCurrent and "  |cffffd700[NOW]|r" or ""))
+        row.name:SetText(step.name .. (isCurrent and "  |cffffd700[You are here]|r" or ""))
         row.zones:SetText("Zones: " .. GetStepZones(step))
         row:SetScript("OnClick", function() selectedGatherIndex = i; RefreshGatheringView() end)
         row:ClearAllPoints(); row:SetPoint("TOPLEFT", 0, -y)
@@ -1197,7 +1197,7 @@ local function RefreshLockpickingView()
         ns.UI:ApplyBackdrop(row, isSelected and ns.UI.COLORS.active or ns.UI.COLORS.card, isSelected and ns.UI.COLORS.gold or ns.UI.COLORS.borderSoft, 8)
         local tag = isDone and "|cff44dd66" or (isCurrent and "|cffffd700" or "|cffcccccc")
         row.range:SetText(string.format("%s%d - %d|r", tag, step.min, step.max))
-        row.name:SetText(GetLockpickStepName(step) .. (isCurrent and "  |cffffd700[NOW]|r" or ""))
+        row.name:SetText(GetLockpickStepName(step) .. (isCurrent and "  |cffffd700[You are here]|r" or ""))
         row.lvl:SetText(string.format("Req Level %d (Max %d)", step.reqLevel or 1, step.max))
         row.zones:SetText("Location: |cffcccccc" .. GetStepZones(step) .. "|r  —  " .. GetStepTip(step))
         row:SetScript("OnClick", function() selectedLockpickIndex = i; RefreshLockpickingView() end)

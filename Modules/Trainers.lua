@@ -687,11 +687,15 @@ end
 local function GetTrainerProximity(trainer, curZone, curCont)
     local tz = trainer.zone or ""
     if curZone ~= "" and string.lower(tz) == string.lower(curZone) then
-        return 2, "|cff44dd66[HERE]|r"
+        return 2, "|cff44dd66[Here in this city]|r"
     end
     local tCont = trainer.continent or ZONE_CONTINENTS[tz]
-    if curCont and tCont and tCont == curCont then
-        return 1, "|cff66ccff[NEARBY]|r"
+    if curCont and tCont then
+        if tCont == curCont then
+            return 1, "|cff66ccff[In another nearby city]|r"
+        else
+            return 0, "|cff999999[On another continent]|r"
+        end
     end
     return 0, nil
 end
