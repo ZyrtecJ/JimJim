@@ -143,6 +143,8 @@ local isChannelingFishing = false
 local lastBindMode = nil
 local lastBindKey = nil
 local listeningForKey = false
+local extravaganzaTicker = nil
+local extravaganzaToast = nil
 
 local anglerPanel, widgetFrame, castBtn, lureBtn, keyOwner, keyBindBtn
 local subPanels, subNavBtns, codexFilterBtns = {}, {}, {}
@@ -162,6 +164,7 @@ local function GetDB()
         bgSound = true,
         catchSound = true,
         lureAlert = true,
+        extravaganzaAlerts = true,
         spaceCast = true,
         fishKey = "SPACE",
         lifetime = { time = 0, catches = 0, vendor = 0, ah = 0 },
@@ -171,6 +174,9 @@ local function GetDB()
     end
     if JimJimCharDB.angler.boostSplashSfx == nil then
         JimJimCharDB.angler.boostSplashSfx = false
+    end
+    if JimJimCharDB.angler.extravaganzaAlerts == nil then
+        JimJimCharDB.angler.extravaganzaAlerts = true
     end
     if not JimJimCharDB.angler.fishKey or JimJimCharDB.angler.fishKey == "" then
         JimJimCharDB.angler.fishKey = "SPACE"
@@ -269,6 +275,161 @@ local function GetTopZoneFishSummary(zoneName)
         end
     end
     return "Cast to log local fish"
+end
+
+-- =========================
+-- STV FISHING EXTRAVAGANZA ALERTS (1 hr, 20 min, 3 min)
+-- =========================
+local function GetServerCalendarTime()
+    local wday, hour, minute, dayKey
+    if C_DateAndTime and C_DateAndTime.GetCurrentCalendarTime then
+        local ct = C_DateAndTime.GetCurrentCalendarTime()
+        if ct then
+            wday, hour, minute = ct.weekday, ct.hour, ct.minute
+            if ct.year and ct.month and ct.monthDay then
+                dayKey = string.format("%04d-%02d-%02d", ct.year, ct.month, ct.monthDay)
+            end
+        end
+    end
+    if not wday then
+        local d = date("*t")
+        wday = d.wday
+        dayKey = string.format("%04d-%02d-%02d", d.year, d.month, d.day)
+        if GetGameTime then
+            hour, minute = GetGameTime()
+        else
+            hour, minute = d.hour, d.minute
+        end
+    end
+    return wday or 1, hour or 0, minute or 0, dayKey or date("%Y-%m-%d")
+end
+
+local function ShowExtravaganzaToast(titleText, bodyText, isUrgent)
+    if not extravaganzaToast then
+        local t = CreateFrame("Frame", "JimJimExtravaganzaToast", UIParent, BackdropTemplateMixin and "BackdropTemplate")
+        t:SetSize(380, 74)
+        t:SetPoint("TOP", UIParent, "TOP", 0, -110)
+        t:SetFrameStrata("HIGH")
+        t:SetClampedToScreen(true)
+        ns.UI:ApplyBackdrop(t, ns.UI.COLORS.bg, ns.UI.COLORS.gold, 12)
+
+        t.iconHolder = ns.UI:CreateFramedIcon(t, 36)
+        t.iconHolder:SetPoint("LEFT", 12, 0)
+        t.iconHolder.tex:SetTexture("Interface\\Icons\\INV_Misc_Fish_02")
+
+        t.title = t:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+        t.title:SetPoint("TOPLEFT", t.iconHolder, "TOPRIGHT", 10, 4)
+        t.title:SetPoint("RIGHT", -96, 0)
+        t.title:SetJustifyH("LEFT")
+
+        t.body = t:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        t.body:SetPoint("TOPLEFT", t.title, "BOTTOMLEFT", 0, -4)
+        t.body:SetPoint("RIGHT", -96, 0)
+        t.body:SetJustifyH("LEFT")
+
+        local mapBtn = CreateFrame("Button", nil, t, BackdropTemplateMixin and "BackdropTemplate")
+        mapBtn:SetSize(74, 24)
+        mapBtn:SetPoint("RIGHT", -26, 0)
+        ns.UI:ApplyBackdrop(mapBtn, { 0.14, 0.22, 0.32, 0.95 }, { 0.35, 0.60, 0.92, 0.95 }, 6)
+        local mt = mapBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        mt:SetPoint("CENTER")
+        mt:SetText("STV Map")
+        mapBtn:SetScript("OnClick", function()
+            if ns.Trainers and ns.Trainers.ShowOnMap then
+                ns.Trainers:ShowOnMap({ name = "Riggle Bassbait (Extravaganza)", zone = "Stranglethorn Vale", subzone = "Booty Bay", mapID = 1434, x = 27.2, y = 76.9, rank = "Tournament" })
+            elseif ToggleWorldMap then
+                if not (WorldMapFrame and WorldMapFrame:IsShown()) then pcall(ToggleWorldMap) end
+                if WorldMapFrame and WorldMapFrame.SetMapID then pcall(WorldMapFrame.SetMapID, WorldMapFrame, 1434) end
+            end
+        end)
+
+        local closeB = CreateFrame("Button", nil, t, "UIPanelCloseButton")
+        closeB:SetSize(22, 22)
+        closeB:SetPoint("TOPRIGHT", -2, -2)
+        closeB:SetScript("OnClick", function() t:Hide() end)
+
+        extravaganzaToast = t
+    end
+
+    extravaganzaToast.title:SetText(titleText)
+    extravaganzaToast.body:SetText(bodyText)
+    if isUrgent then
+        ns.UI:SetBackdropColors(extravaganzaToast, { 0.16, 0.08, 0.05, 0.97 }, { 1.0, 0.72, 0.22, 1.0 })
+    else
+        ns.UI:SetBackdropColors(extravaganzaToast, ns.UI.COLORS.bg, ns.UI.COLORS.gold)
+    end
+    extravaganzaToast:Show()
+    extravaganzaToast._stamp = (extravaganzaToast._stamp or 0) + 1
+    local myStamp = extravaganzaToast._stamp
+    C_Timer.After(14, function()
+        if extravaganzaToast and extravaganzaToast._stamp == myStamp then
+            extravaganzaToast:Hide()
+        end
+    end)
+end
+
+local function FireExtravaganzaNotice(minsRemaining, isUrgent, isTest)
+    local timeLabel = minsRemaining >= 60 and "1 hour" or (minsRemaining .. " minute" .. (minsRemaining == 1 and "" or "s"))
+    local prefix = isTest and "[TEST] " or ""
+    local titleTxt = "|cffe6c052" .. prefix .. "STV Fishing Extravaganza in " .. timeLabel .. "!|r"
+    local bodyTxt
+    if isUrgent then
+        bodyTxt = "Starts at 14:00 server time! Get to the Stranglethorn coast and ready your fishing pole!"
+    elseif minsRemaining <= 20 then
+        bodyTxt = "Starts at 14:00 server time. Grab your pole, lures, and head to Stranglethorn Vale."
+    else
+        bodyTxt = "Starts at 14:00 server time in Stranglethorn Vale. Turn in 40 Speckled Tastyfish in Booty Bay."
+    end
+
+    ns:Print(titleTxt .. " " .. bodyTxt)
+    if RaidNotice_AddMessage and RaidWarningFrame then
+        pcall(RaidNotice_AddMessage, RaidWarningFrame, prefix .. "Stranglethorn Fishing Extravaganza begins in " .. timeLabel .. "!", ChatTypeInfo and ChatTypeInfo["RAID_WARNING"] or { r = 1, g = 0.82, b = 0.2 })
+    end
+    if PlaySound then
+        if isUrgent then
+            PlaySound((SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959, "Master")
+        else
+            PlaySound((SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3) or (SOUNDKIT and SOUNDKIT.IG_QUEST_LIST_COMPLETE) or 878, "Master")
+        end
+    end
+    ShowExtravaganzaToast(titleTxt, bodyTxt, isUrgent)
+end
+
+local EXTRAVAGANZA_THRESHOLDS = {
+    { key = "60", minRem = 21, maxRem = 60, urgent = false }, -- 1-hour notice
+    { key = "20", minRem = 4,  maxRem = 20, urgent = false }, -- 20-minute notice
+    { key = "3",  minRem = 1,  maxRem = 3,  urgent = true  }, -- 3-minute notice
+}
+
+local function CheckExtravaganzaAlerts()
+    if not Angler._enabled then return end
+    local db = GetDB()
+    if db.extravaganzaAlerts == false then return end
+
+    local wday, hour, minute, dayKey = GetServerCalendarTime()
+    if wday ~= 1 then return end -- Sunday only
+
+    local minsUntil = (14 * 60) - (hour * 60 + minute)
+    if minsUntil < 1 or minsUntil > 60 then return end
+
+    JimJimDB.extravaganzaNotified = JimJimDB.extravaganzaNotified or {}
+    -- Prune stale entries from prior Sundays
+    for k in pairs(JimJimDB.extravaganzaNotified) do
+        if not k:find("^" .. dayKey:gsub("%-", "%%-") .. ":") then
+            JimJimDB.extravaganzaNotified[k] = nil
+        end
+    end
+
+    for _, t in ipairs(EXTRAVAGANZA_THRESHOLDS) do
+        if minsUntil >= t.minRem and minsUntil <= t.maxRem then
+            local stampKey = dayKey .. ":" .. t.key
+            if not JimJimDB.extravaganzaNotified[stampKey] then
+                JimJimDB.extravaganzaNotified[stampKey] = true
+                FireExtravaganzaNotice(minsUntil, t.urgent, false)
+            end
+            break
+        end
+    end
 end
 
 -- =========================
@@ -1107,22 +1268,7 @@ local function RefreshAnglerUI()
 
     elseif activeAnglerSub == "EXTRAVAGANZA" and subPanels.EXTRAVAGANZA then
         local p = subPanels.EXTRAVAGANZA
-        local wday, hour, minute
-        if C_DateAndTime and C_DateAndTime.GetCurrentCalendarTime then
-            local ct = C_DateAndTime.GetCurrentCalendarTime()
-            if ct then wday, hour, minute = ct.weekday, ct.hour, ct.minute end
-        end
-        if not wday then
-            local d = date("*t")
-            wday = d.wday
-            if GetGameTime then
-                hour, minute = GetGameTime()
-            else
-                hour, minute = d.hour, d.minute
-            end
-        end
-        hour = hour or 0
-        minute = minute or 0
+        local wday, hour, minute = GetServerCalendarTime()
         if wday == 1 and hour >= 14 and hour < 16 then
             local minsLeft = (16 - hour) * 60 - minute
             p.status:SetText(string.format("|cff44dd66ACTIVE NOW in Stranglethorn Vale!|r (%dh %dm left, ends 16:00 server)", math.floor(minsLeft / 60), minsLeft % 60))
@@ -1135,6 +1281,9 @@ local function RefreshAnglerUI()
             else
                 p.status:SetText(string.format("Next tournament: Sunday 14:00 server time (in %d day%s)", daysUntilSun, daysUntilSun == 1 and "" or "s"))
             end
+        end
+        if p.alertCB then
+            p.alertCB:SetChecked(db.extravaganzaAlerts ~= false)
         end
     end
 end
@@ -1336,16 +1485,34 @@ local function BuildAnglerUI(host)
     local ep = CreateFrame("Frame", nil, content)
     ep:SetAllPoints()
     local eCard = CreateFrame("Frame", nil, ep, BackdropTemplateMixin and "BackdropTemplate")
-    eCard:SetPoint("TOPLEFT", 0, 0); eCard:SetSize(710, 230)
+    eCard:SetPoint("TOPLEFT", 0, 0); eCard:SetSize(710, 265)
     ns.UI:ApplyBackdrop(eCard, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
     local eh = eCard:CreateFontString(nil, "ARTWORK", "GameFontNormal"); eh:SetPoint("TOPLEFT", 12, -12); eh:SetText("Stranglethorn Fishing Extravaganza")
     ep.status = eCard:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); ep.status:SetPoint("TOPLEFT", eh, "BOTTOMLEFT", 0, -8)
     local eInfo = eCard:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); eInfo:SetPoint("TOPLEFT", ep.status, "BOTTOMLEFT", 0, -12); eInfo:SetWidth(680); eInfo:SetJustifyH("LEFT")
     eInfo:SetText("Catch 40 Speckled Tastyfish in Stranglethorn Vale on Sundays (14:00-16:00) and turn them in to Riggle Bassbait in Booty Bay.\n\nRewards:\n• Arcanite Fishing Pole (+35 Fishing)\n• Hook of the Master Angler (Aquatic Form trinket)\n• Lucky Fishing Hat (+5) / Nat Pagle's Extreme Anglin' Boots (+5) / High Test Eternium Fishing Line (+5)\n• Rare Fish (Turn in to Fishbot 5000 in Booty Bay): Keefer's Angelfish, Dezian Queenfish, Brownell's Blue Striped Racer")
+
+    local exAlertCB = CreateFrame("CheckButton", nil, eCard, "UICheckButtonTemplate")
+    exAlertCB:SetSize(22, 22); exAlertCB:SetPoint("BOTTOMLEFT", 10, 10)
+    exAlertCB:SetChecked(db.extravaganzaAlerts ~= false)
+    local exAlertLbl = exAlertCB:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    exAlertLbl:SetPoint("LEFT", exAlertCB, "RIGHT", 4, 0)
+    exAlertLbl:SetText("Alert before tournament starts (1 hour, 20 minute, and 3 minute notices)")
+    ep.alertCB = exAlertCB
+
+    local testAlertBtn = CreateFrame("Button", nil, eCard, BackdropTemplateMixin and "BackdropTemplate")
+    testAlertBtn:SetSize(96, 22); testAlertBtn:SetPoint("BOTTOMRIGHT", -12, 10)
+    ns.UI:ApplyBackdrop(testAlertBtn, { 0.24, 0.18, 0.06, 0.95 }, ns.UI.COLORS.gold, 6)
+    local tabt = testAlertBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    tabt:SetPoint("CENTER"); tabt:SetText("Test Alert")
+    testAlertBtn:SetScript("OnClick", function()
+        FireExtravaganzaNotice(3, true, true)
+    end)
     subPanels.EXTRAVAGANZA = ep
 
     local sndp = CreateFrame("Frame", nil, content)
     sndp:SetAllPoints()
+    local soundCheckboxes = {}
     local function AddSoundCB(label, key, y, xOff, defaultOn)
         local cb = CreateFrame("CheckButton", nil, sndp, "UICheckButtonTemplate")
         cb:SetSize(22, 22); cb:SetPoint("TOPLEFT", xOff or 0, y)
@@ -1367,14 +1534,24 @@ local function BuildAnglerUI(host)
                         if saved.enSfx ~= nil then SafeSetCVar("Sound_EnableSFX", saved.enSfx) end
                     end
                 end
+            elseif key == "extravaganzaAlerts" and ep.alertCB then
+                ep.alertCB:SetChecked(db[key])
             end
         end)
+        soundCheckboxes[key] = cb
     end
+    exAlertCB:SetScript("OnClick", function(self)
+        db.extravaganzaAlerts = self:GetChecked() and true or false
+        if soundCheckboxes.extravaganzaAlerts then
+            soundCheckboxes.extravaganzaAlerts:SetChecked(db.extravaganzaAlerts)
+        end
+    end)
     AddSoundCB("Auto-mute Music, Ambience & Dialog while fishing (Louder Splash)", "louderSplash", 0, 0, false)
     AddSoundCB("Also boost Sound Effects (SFX) to 100% while Splash is active", "boostSplashSfx", -26, 20, false)
     AddSoundCB("Enable sound when game is in the background", "bgSound", -60, 0, true)
     AddSoundCB("Play chime when you catch a fish", "catchSound", -90, 0, true)
     AddSoundCB("Warn when your lure expires", "lureAlert", -120, 0, true)
+    AddSoundCB("STV Fishing Extravaganza alerts (1 hr, 20 min, and 3 min before 14:00 Sunday)", "extravaganzaAlerts", -150, 0, true)
     subPanels.SOUNDS = sndp
 
     RefreshAnglerUI()
@@ -1581,10 +1758,17 @@ function Angler:OnEnable()
     ev:RegisterEvent("PLAYER_REGEN_DISABLED")
     ev:RegisterEvent("PLAYER_REGEN_ENABLED")
     ev:RegisterEvent("PLAYER_LOGOUT")
+    if extravaganzaTicker then extravaganzaTicker:Cancel(); extravaganzaTicker = nil end
+    if C_Timer and C_Timer.NewTicker then
+        extravaganzaTicker = C_Timer.NewTicker(30, CheckExtravaganzaAlerts)
+        C_Timer.After(5, CheckExtravaganzaAlerts)
+    end
 end
 
 function Angler:OnDisable()
     ev:UnregisterAllEvents()
+    if extravaganzaTicker then extravaganzaTicker:Cancel(); extravaganzaTicker = nil end
+    if extravaganzaToast then extravaganzaToast:Hide() end
     StopKeyCapture()
     RestoreSplashAudio(true)
     isChannelingFishing = false
