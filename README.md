@@ -92,7 +92,7 @@ Built specifically for earning WoW Forever's **150**, **225**, and **300** profe
 
 ### Angler
 Lives under **Professions → Angler** and includes a floating **Fishing Bar** that opens automatically when you equip a fishing pole:
-* One-click **Cast**, automatic highest bag **Lure** application (including *Aquadynamic Fish Lens*), **Fishing / Combat** gear swapping, and **Louder Splash** audio mode (boosts SFX and mutes Music/Ambience while fishing, with crash-safe SavedVariables CVar recovery).
+* One-click **Cast**, automatic highest bag **Lure** application (including *Aquadynamic Fish Lens*), **Fishing / Combat** gear swapping, and optional **Louder Splash** audio mode (opt-in; mutes Music, Ambience & Dialog without raising your SFX volume unless you also enable the optional SFX boost, with crash-safe SavedVariables CVar recovery).
 * Bind any single key, modifier combo, or mouse button (`Mouse3`/`4`/`5`) to both cast and reel in your catch when *Enable Interact Key* is active.
 * Auto-swaps to your saved **combat weapons** immediately if attacked while fishing and swaps back after combat.
 * Tracks Session, Lifetime, and per-zone fishing catches and gold/hour (using fishing-loot attribution so non-fishing drops aren't mixed in), warns when a lure expires, includes a 40-entry Fish/Gear/Zone **Codex**, and displays a server-time **Stranglethorn Fishing Extravaganza** countdown.

@@ -157,7 +157,8 @@ local function GetDB()
         combatGear = {},
         swapOnAggro = true,
         swapBack = true,
-        louderSplash = true,
+        louderSplash = false,
+        boostSplashSfx = false,
         bgSound = true,
         catchSound = true,
         lureAlert = true,
@@ -165,6 +166,12 @@ local function GetDB()
         fishKey = "SPACE",
         lifetime = { time = 0, catches = 0, vendor = 0, ah = 0 },
     }
+    if JimJimCharDB.angler.louderSplash == nil then
+        JimJimCharDB.angler.louderSplash = false
+    end
+    if JimJimCharDB.angler.boostSplashSfx == nil then
+        JimJimCharDB.angler.boostSplashSfx = false
+    end
     if not JimJimCharDB.angler.fishKey or JimJimCharDB.angler.fishKey == "" then
         JimJimCharDB.angler.fishKey = "SPACE"
     end
@@ -299,19 +306,25 @@ local function EnableLouderSplash(forceManual)
             bg         = SafeGetCVar("Sound_EnableSoundWhenGameIsInBG"),
         }
     end
-    SafeSetCVar("Sound_EnableSFX", "1")
-    SafeSetCVar("Sound_SFXVolume", "1.0")
     SafeSetCVar("Sound_MusicVolume", "0")
     SafeSetCVar("Sound_EnableMusic", "0")
     SafeSetCVar("Sound_AmbienceVolume", "0")
     SafeSetCVar("Sound_EnableAmbience", "0")
     SafeSetCVar("Sound_DialogVolume", "0")
     SafeSetCVar("Sound_EnableDialog", "0")
+    if db.boostSplashSfx then
+        SafeSetCVar("Sound_EnableSFX", "1")
+        SafeSetCVar("Sound_SFXVolume", "1.0")
+    end
     if db.bgSound then
         SafeSetCVar("Sound_EnableSoundWhenGameIsInBG", "1")
     end
     if forceManual then
-        ns:Print("|cff44dd66Louder Splash ON|r (Music, Ambience & Dialog muted; SFX set to 100%).")
+        if db.boostSplashSfx then
+            ns:Print("|cff44dd66Louder Splash ON|r (Music, Ambience & Dialog muted; SFX boosted to 100%).")
+        else
+            ns:Print("|cff44dd66Louder Splash ON|r (Music, Ambience & Dialog muted; SFX volume unchanged).")
+        end
     end
 end
 
@@ -696,9 +709,14 @@ local function CreateFishingWidget()
         RefreshWidget()
     end)
     f.splashBtn:SetScript("OnEnter", function(self)
+        local curDB = GetDB()
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:SetText("Louder Splash Audio", 1, 0.85, 0.35)
-        GameTooltip:AddLine("Mutes Music, Ambience & Dialog and sets SFX to 100% so the fishing splash stands out.", 0.85, 0.85, 0.85, true)
+        if curDB.boostSplashSfx then
+            GameTooltip:AddLine("Mutes Music, Ambience & Dialog and boosts SFX to 100%.", 0.85, 0.85, 0.85, true)
+        else
+            GameTooltip:AddLine("Mutes Music, Ambience & Dialog while keeping your SFX volume unchanged.", 0.85, 0.85, 0.85, true)
+        end
         GameTooltip:AddLine("Click to toggle. Restores your original audio automatically when you stop fishing.", 0.65, 0.85, 1.0, true)
         GameTooltip:Show()
     end)
@@ -1328,22 +1346,35 @@ local function BuildAnglerUI(host)
 
     local sndp = CreateFrame("Frame", nil, content)
     sndp:SetAllPoints()
-    local function AddSoundCB(label, key, y)
+    local function AddSoundCB(label, key, y, xOff, defaultOn)
         local cb = CreateFrame("CheckButton", nil, sndp, "UICheckButtonTemplate")
-        cb:SetSize(22, 22); cb:SetPoint("TOPLEFT", 0, y); cb:SetChecked(db[key] ~= false)
+        cb:SetSize(22, 22); cb:SetPoint("TOPLEFT", xOff or 0, y)
+        cb:SetChecked(defaultOn and (db[key] ~= false) or (db[key] == true))
         local lbl = cb:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); lbl:SetPoint("LEFT", cb, "RIGHT", 4, 0); lbl:SetText(label)
         cb:SetScript("OnClick", function(self)
             db[key] = self:GetChecked() and true or false
             if key == "louderSplash" and not db[key] and splashActive then
                 RestoreSplashAudio()
                 RefreshWidget()
+            elseif key == "boostSplashSfx" and splashActive then
+                if db[key] then
+                    SafeSetCVar("Sound_EnableSFX", "1")
+                    SafeSetCVar("Sound_SFXVolume", "1.0")
+                else
+                    local saved = JimJimDB and JimJimDB.anglerSavedCVars
+                    if saved then
+                        if saved.sfx ~= nil then SafeSetCVar("Sound_SFXVolume", saved.sfx) end
+                        if saved.enSfx ~= nil then SafeSetCVar("Sound_EnableSFX", saved.enSfx) end
+                    end
+                end
             end
         end)
     end
-    AddSoundCB("Louder splash while fishing (100% SFX, mute Music, Ambience & Dialog)", "louderSplash", 0)
-    AddSoundCB("Enable sound when game is in the background", "bgSound", -30)
-    AddSoundCB("Play chime when you catch a fish", "catchSound", -60)
-    AddSoundCB("Warn when your lure expires", "lureAlert", -90)
+    AddSoundCB("Auto-mute Music, Ambience & Dialog while fishing (Louder Splash)", "louderSplash", 0, 0, false)
+    AddSoundCB("Also boost Sound Effects (SFX) to 100% while Splash is active", "boostSplashSfx", -26, 20, false)
+    AddSoundCB("Enable sound when game is in the background", "bgSound", -60, 0, true)
+    AddSoundCB("Play chime when you catch a fish", "catchSound", -90, 0, true)
+    AddSoundCB("Warn when your lure expires", "lureAlert", -120, 0, true)
     subPanels.SOUNDS = sndp
 
     RefreshAnglerUI()
