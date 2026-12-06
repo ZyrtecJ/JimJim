@@ -10,6 +10,8 @@ local selectedCraftProf = nil
 local selectedGatherProf = nil
 local selectedStepIndex = nil
 local selectedLockpickIndex = nil
+local craftInnerTab = "GUIDE"
+local gatherInnerTab = "GUIDE"
 
 local profFrame, gatheringView, craftingView, lockpickingView, anglerHostView, legacyHostView
 local craftStepRows, gatherStepRows, lockpickStepRows, suggRows = {}, {}, {}, {}
@@ -882,8 +884,38 @@ local function RefreshCraftingView()
     local displayStep = steps[selectedStepIndex] or activeStep
 
     local profIconStr = ns.UI.FormatInlineIcon and ns.UI:FormatInlineIcon((ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[selectedCraftProf]) or 134400, 16) or ""
-    local hint = knowsProf and ("|cff44dd66Use 'Open Prof' button to craft|r") or ("|cff888888(" .. selectedCraftProf .. " not learned)|r")
+    local rankAlert = ns.Trainers and ns.Trainers:GetNextRankAlert(selectedCraftProf, curSkill, curMax, knowsProf) or nil
+    local hint
+    if rankAlert then
+        hint = "|cffe6c052" .. rankAlert .. " -> Click Trainers|r"
+    elseif knowsProf then
+        hint = "|cff44dd66Use 'Open Prof' button to craft|r"
+    else
+        hint = "|cff888888(" .. selectedCraftProf .. " not learned)|r"
+    end
     craftingView.headerTitle:SetText(string.format("%s %s   |cffaaaaaa(%d / %d)|r   •   %s", profIconStr, selectedCraftProf, curSkill, curMax, hint))
+
+    if craftingView.guideTabBtn and craftingView.trainersTabBtn then
+        if craftInnerTab == "TRAINERS" then
+            ns.UI:SetBackdropColors(craftingView.guideTabBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft)
+            craftingView.guideTabBtn.txt:SetTextColor(0.8, 0.8, 0.8)
+            ns.UI:SetBackdropColors(craftingView.trainersTabBtn, ns.UI.COLORS.active, ns.UI.COLORS.gold)
+            craftingView.trainersTabBtn.txt:SetTextColor(1, 0.88, 0.4)
+            craftingView.trainersTabBtn.txt:SetText("Trainers")
+        else
+            ns.UI:SetBackdropColors(craftingView.guideTabBtn, ns.UI.COLORS.active, ns.UI.COLORS.gold)
+            craftingView.guideTabBtn.txt:SetTextColor(1, 0.88, 0.4)
+            if rankAlert then
+                ns.UI:SetBackdropColors(craftingView.trainersTabBtn, { 0.24, 0.18, 0.06, 0.95 }, ns.UI.COLORS.gold)
+                craftingView.trainersTabBtn.txt:SetTextColor(1, 0.88, 0.35)
+                craftingView.trainersTabBtn.txt:SetText("Trainers (!)")
+            else
+                ns.UI:SetBackdropColors(craftingView.trainersTabBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft)
+                craftingView.trainersTabBtn.txt:SetTextColor(0.85, 0.85, 0.85)
+                craftingView.trainersTabBtn.txt:SetText("Trainers")
+            end
+        end
+    end
 
     if craftingView.openProfBtn and not (InCombatLockdown and InCombatLockdown()) then
         if knowsProf then
@@ -919,6 +951,16 @@ local function RefreshCraftingView()
                 for _, m in ipairs(displayStep.mats or {}) do ns:TrackItem(m.id, m.qty, displayStep.name) end
             end
         end)
+    end
+
+    local showTrainers = (craftInnerTab == "TRAINERS") and (craftingView.trainersPanel ~= nil)
+    if craftingView.guideScroll then craftingView.guideScroll:SetShown(not showTrainers) end
+    if craftingView.trainersPanel then
+        craftingView.trainersPanel:SetShown(showTrainers)
+        if showTrainers then
+            craftingView.trainersPanel:Render(selectedCraftProf, curSkill, curMax, knowsProf)
+            return
+        end
     end
 
     for _, r in ipairs(craftStepRows) do r:Hide() end
@@ -1006,10 +1048,35 @@ local function RefreshGatheringView()
     end
 
     local pInfo = mySkillMap[selectedGatherProf]
+    local knowsProf = (pInfo ~= nil)
     local curSkill = pInfo and pInfo.skill or 0
     local curMax = pInfo and pInfo.maxSkill or 300
     local profIconStr = ns.UI.FormatInlineIcon and ns.UI:FormatInlineIcon((ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[selectedGatherProf]) or 134400, 16) or ""
-    gatheringView.headerTitle:SetText(string.format("%s %s   |cffaaaaaa(%d / %d)|r", profIconStr, selectedGatherProf, curSkill, curMax))
+    local rankAlert = ns.Trainers and ns.Trainers:GetNextRankAlert(selectedGatherProf, curSkill, curMax, knowsProf) or nil
+    local gAlertTxt = rankAlert and ("   •   |cffe6c052" .. rankAlert .. " -> Click Trainers|r") or ""
+    gatheringView.headerTitle:SetText(string.format("%s %s   |cffaaaaaa(%d / %d)|r%s", profIconStr, selectedGatherProf, curSkill, curMax, gAlertTxt))
+
+    if gatheringView.guideTabBtn and gatheringView.trainersTabBtn then
+        if gatherInnerTab == "TRAINERS" then
+            ns.UI:SetBackdropColors(gatheringView.guideTabBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft)
+            gatheringView.guideTabBtn.txt:SetTextColor(0.8, 0.8, 0.8)
+            ns.UI:SetBackdropColors(gatheringView.trainersTabBtn, ns.UI.COLORS.active, ns.UI.COLORS.gold)
+            gatheringView.trainersTabBtn.txt:SetTextColor(1, 0.88, 0.4)
+            gatheringView.trainersTabBtn.txt:SetText("Trainers")
+        else
+            ns.UI:SetBackdropColors(gatheringView.guideTabBtn, ns.UI.COLORS.active, ns.UI.COLORS.gold)
+            gatheringView.guideTabBtn.txt:SetTextColor(1, 0.88, 0.4)
+            if rankAlert then
+                ns.UI:SetBackdropColors(gatheringView.trainersTabBtn, { 0.24, 0.18, 0.06, 0.95 }, ns.UI.COLORS.gold)
+                gatheringView.trainersTabBtn.txt:SetTextColor(1, 0.88, 0.35)
+                gatheringView.trainersTabBtn.txt:SetText("Trainers (!)")
+            else
+                ns.UI:SetBackdropColors(gatheringView.trainersTabBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft)
+                gatheringView.trainersTabBtn.txt:SetTextColor(0.85, 0.85, 0.85)
+                gatheringView.trainersTabBtn.txt:SetText("Trainers")
+            end
+        end
+    end
 
     local steps = GATHERING_GUIDES[selectedGatherProf] or {}
     local activeStep, activeIdx = FindActiveStep(steps, curSkill, curMax)
@@ -1020,6 +1087,17 @@ local function RefreshGatheringView()
         gatheringView._displayStepZones = GetStepZones(displayStep)
         local prefix = displayStep.reqMaxSkill and string.format("Milestone %d", displayStep.min) or string.format("Step %d-%d", displayStep.min, displayStep.max)
         gatheringView.bannerText:SetText(string.format("%s: |cffe6c052%s|r\nZones: %s\nTip: %s", prefix, displayStep.name, gatheringView._displayStepZones, GetStepTip(displayStep)))
+    end
+
+    local showTrainers = (gatherInnerTab == "TRAINERS") and (gatheringView.trainersPanel ~= nil)
+    if gatheringView.guideScroll then gatheringView.guideScroll:SetShown(not showTrainers) end
+    if gatheringView.trainersPanel then
+        gatheringView.trainersPanel:SetShown(showTrainers)
+        if showTrainers then
+            gatheringView.trainersPanel:Render(selectedGatherProf, curSkill, curMax, knowsProf)
+            if gatheringView.UpdateFarmButton then gatheringView.UpdateFarmButton() end
+            return
+        end
     end
 
     local iconList = GATHER_STEP_ICONS[selectedGatherProf] or {}
@@ -1162,6 +1240,36 @@ function ns:OpenLegacyPoints(profName)
     end
 end
 
+function ns:OpenProfessionTrainers(profName)
+    if not Professions._enabled then
+        ns:Print("Professions module is disabled in Settings.")
+        return
+    end
+    local target = nil
+    local isGather = false
+    if profName and profName ~= "" then
+        local q = string.lower(strtrim(profName))
+        for _, g in ipairs(GATHERING_ORDER) do
+            if string.lower(g):find(q, 1, true) then target = g; isGather = true; break end
+        end
+        if not target then
+            for _, c in ipairs(CRAFTING_ORDER) do
+                if string.lower(c):find(q, 1, true) then target = c; isGather = false; break end
+            end
+        end
+    end
+    ns:ShowMainWindow("Professions")
+    if isGather then
+        selectedGatherProf = target
+        gatherInnerTab = "TRAINERS"
+        if profFrame and profFrame.SelectSubTab then profFrame.SelectSubTab("GATHERING") end
+    else
+        if target then selectedCraftProf = target end
+        craftInnerTab = "TRAINERS"
+        if profFrame and profFrame.SelectSubTab then profFrame.SelectSubTab("CRAFTING") end
+    end
+end
+
 function ns:OpenProfessionGuide(profName, isGather)
     if not Professions._enabled then
         ns:Print("Professions module is disabled in Settings.")
@@ -1180,8 +1288,8 @@ function ns:OpenProfessionGuide(profName, isGather)
 end
 
 local SUB_HINTS = {
-    CRAFTING    = "Click a step to view mats  •  Use 'Legacy Point Shortcut' to price 150 / 225 / 300",
-    GATHERING   = "Click a bracket to inspect zones  •  Use Open Map or Start Farming",
+    CRAFTING    = "Switch between Guide & Trainers  •  Use 'Legacy Point Shortcut' to price 150 / 225 / 300",
+    GATHERING   = "Switch between Guide & Trainers  •  Use Open Map or Start Farming",
     LEGACY      = "Compare net gold cost to reach 150, 225, or 300 Legacy Points on your realm",
     LOCKPICKING = "Max Lockpicking skill is 5x your character level",
     ANGLER      = "Equip a fishing pole or click Open Fishing Bar to start fishing",
@@ -1251,9 +1359,9 @@ local function BuildProfessionsTab(parent)
 
     local cBanner = CreateFrame("Frame", nil, craftingView, BackdropTemplateMixin and "BackdropTemplate")
     cBanner:SetPoint("TOPLEFT", 12, -98); cBanner:SetSize(854, 82); ns.UI:ApplyBackdrop(cBanner, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
-    craftingView.headerTitle = cBanner:CreateFontString(nil, "ARTWORK", "GameFontNormal"); craftingView.headerTitle:SetPoint("TOPLEFT", 12, -8)
-    craftingView.stepTitle = cBanner:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); craftingView.stepTitle:SetPoint("TOPLEFT", craftingView.headerTitle, "BOTTOMLEFT", 0, -5); craftingView.stepTitle:SetWidth(600); craftingView.stepTitle:SetJustifyH("LEFT"); craftingView.stepTitle:SetWordWrap(false)
-    craftingView.matsText = cBanner:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); craftingView.matsText:SetPoint("TOPLEFT", craftingView.stepTitle, "BOTTOMLEFT", 0, -5); craftingView.matsText:SetWidth(600); craftingView.matsText:SetJustifyH("LEFT")
+    craftingView.headerTitle = cBanner:CreateFontString(nil, "ARTWORK", "GameFontNormal"); craftingView.headerTitle:SetPoint("TOPLEFT", 12, -8); craftingView.headerTitle:SetWidth(568); craftingView.headerTitle:SetJustifyH("LEFT"); craftingView.headerTitle:SetWordWrap(false)
+    craftingView.stepTitle = cBanner:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); craftingView.stepTitle:SetPoint("TOPLEFT", craftingView.headerTitle, "BOTTOMLEFT", 0, -5); craftingView.stepTitle:SetWidth(568); craftingView.stepTitle:SetJustifyH("LEFT"); craftingView.stepTitle:SetWordWrap(false)
+    craftingView.matsText = cBanner:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); craftingView.matsText:SetPoint("TOPLEFT", craftingView.stepTitle, "BOTTOMLEFT", 0, -5); craftingView.matsText:SetWidth(568); craftingView.matsText:SetJustifyH("LEFT")
 
     craftingView.shopBtn = CreateFrame("Button", nil, cBanner, BackdropTemplateMixin and "BackdropTemplate")
     craftingView.shopBtn:SetSize(110, 22); craftingView.shopBtn:SetPoint("TOPRIGHT", -10, -8)
@@ -1272,9 +1380,29 @@ local function BuildProfessionsTab(parent)
     ns.UI:ApplyBackdrop(craftingView.openProfBtn, { 0.14, 0.22, 0.32, 0.95 }, { 0.35, 0.60, 0.92, 0.95 }, 8)
     craftingView.openProfBtn.txt = craftingView.openProfBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); craftingView.openProfBtn.txt:SetPoint("CENTER"); craftingView.openProfBtn.txt:SetText("Open Prof")
 
+    craftingView.trainersTabBtn = CreateFrame("Button", nil, cBanner, BackdropTemplateMixin and "BackdropTemplate")
+    craftingView.trainersTabBtn:SetSize(78, 22); craftingView.trainersTabBtn:SetPoint("RIGHT", craftingView.openProfBtn, "LEFT", -6, 0)
+    ns.UI:ApplyBackdrop(craftingView.trainersTabBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
+    craftingView.trainersTabBtn.txt = craftingView.trainersTabBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); craftingView.trainersTabBtn.txt:SetPoint("CENTER"); craftingView.trainersTabBtn.txt:SetText("Trainers")
+    craftingView.trainersTabBtn:SetScript("OnClick", function() craftInnerTab = "TRAINERS"; RefreshCraftingView() end)
+
+    craftingView.guideTabBtn = CreateFrame("Button", nil, cBanner, BackdropTemplateMixin and "BackdropTemplate")
+    craftingView.guideTabBtn:SetSize(54, 22); craftingView.guideTabBtn:SetPoint("RIGHT", craftingView.trainersTabBtn, "LEFT", -4, 0)
+    ns.UI:ApplyBackdrop(craftingView.guideTabBtn, ns.UI.COLORS.active, ns.UI.COLORS.gold, 8)
+    craftingView.guideTabBtn.txt = craftingView.guideTabBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); craftingView.guideTabBtn.txt:SetPoint("CENTER"); craftingView.guideTabBtn.txt:SetText("Guide")
+    craftingView.guideTabBtn:SetScript("OnClick", function() craftInnerTab = "GUIDE"; RefreshCraftingView() end)
+
     local cScroll = CreateFrame("ScrollFrame", nil, craftingView, "UIPanelScrollFrameTemplate")
     cScroll:SetPoint("TOPLEFT", 12, -186); cScroll:SetPoint("BOTTOMRIGHT", -30, 12)
+    craftingView.guideScroll = cScroll
     craftingView.scrollChild = CreateFrame("Frame", nil, cScroll); craftingView.scrollChild:SetSize(830, 1); cScroll:SetScrollChild(craftingView.scrollChild)
+
+    if ns.Trainers and ns.Trainers.CreatePanel then
+        local tp = ns.Trainers:CreatePanel(craftingView)
+        tp:SetPoint("TOPLEFT", 12, -186)
+        tp:SetPoint("BOTTOMRIGHT", -12, 12)
+        craftingView.trainersPanel = tp
+    end
 
     -- GATHERING SUB-VIEW
     gatheringView = CreateFrame("Frame", nil, f)
@@ -1287,8 +1415,8 @@ local function BuildProfessionsTab(parent)
 
     local gBanner = CreateFrame("Frame", nil, gatheringView, BackdropTemplateMixin and "BackdropTemplate")
     gBanner:SetPoint("TOPLEFT", 12, -52); gBanner:SetSize(854, 76); ns.UI:ApplyBackdrop(gBanner, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
-    gatheringView.headerTitle = gBanner:CreateFontString(nil, "ARTWORK", "GameFontNormal"); gatheringView.headerTitle:SetPoint("TOPLEFT", 12, -10)
-    gatheringView.bannerText = gBanner:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); gatheringView.bannerText:SetPoint("TOPLEFT", gatheringView.headerTitle, "BOTTOMLEFT", 0, -6); gatheringView.bannerText:SetWidth(625); gatheringView.bannerText:SetJustifyH("LEFT")
+    gatheringView.headerTitle = gBanner:CreateFontString(nil, "ARTWORK", "GameFontNormal"); gatheringView.headerTitle:SetPoint("TOPLEFT", 12, -10); gatheringView.headerTitle:SetWidth(612); gatheringView.headerTitle:SetJustifyH("LEFT"); gatheringView.headerTitle:SetWordWrap(false)
+    gatheringView.bannerText = gBanner:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); gatheringView.bannerText:SetPoint("TOPLEFT", gatheringView.headerTitle, "BOTTOMLEFT", 0, -6); gatheringView.bannerText:SetWidth(612); gatheringView.bannerText:SetJustifyH("LEFT")
 
     local farmBtn = CreateFrame("Button", nil, gBanner, BackdropTemplateMixin and "BackdropTemplate")
     farmBtn:SetSize(112, 22); farmBtn:SetPoint("TOPRIGHT", -10, -10)
@@ -1339,9 +1467,29 @@ local function BuildProfessionsTab(parent)
     local mbt = mapBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); mbt:SetPoint("CENTER"); mbt:SetText("Open Map")
     mapBtn:SetScript("OnClick", function() OpenFirstMatchingZoneMap(gatheringView._displayStepZones or gatheringView.bannerText:GetText() or "") end)
 
+    gatheringView.trainersTabBtn = CreateFrame("Button", nil, gBanner, BackdropTemplateMixin and "BackdropTemplate")
+    gatheringView.trainersTabBtn:SetSize(100, 22); gatheringView.trainersTabBtn:SetPoint("TOPRIGHT", farmBtn, "BOTTOMRIGHT", 0, -6)
+    ns.UI:ApplyBackdrop(gatheringView.trainersTabBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
+    gatheringView.trainersTabBtn.txt = gatheringView.trainersTabBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); gatheringView.trainersTabBtn.txt:SetPoint("CENTER"); gatheringView.trainersTabBtn.txt:SetText("Trainers")
+    gatheringView.trainersTabBtn:SetScript("OnClick", function() gatherInnerTab = "TRAINERS"; RefreshGatheringView() end)
+
+    gatheringView.guideTabBtn = CreateFrame("Button", nil, gBanner, BackdropTemplateMixin and "BackdropTemplate")
+    gatheringView.guideTabBtn:SetSize(98, 22); gatheringView.guideTabBtn:SetPoint("RIGHT", gatheringView.trainersTabBtn, "LEFT", -6, 0)
+    ns.UI:ApplyBackdrop(gatheringView.guideTabBtn, ns.UI.COLORS.active, ns.UI.COLORS.gold, 8)
+    gatheringView.guideTabBtn.txt = gatheringView.guideTabBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); gatheringView.guideTabBtn.txt:SetPoint("CENTER"); gatheringView.guideTabBtn.txt:SetText("Leveling Guide")
+    gatheringView.guideTabBtn:SetScript("OnClick", function() gatherInnerTab = "GUIDE"; RefreshGatheringView() end)
+
     local gScroll = CreateFrame("ScrollFrame", nil, gatheringView, "UIPanelScrollFrameTemplate")
     gScroll:SetPoint("TOPLEFT", 12, -136); gScroll:SetPoint("BOTTOMRIGHT", -30, 12)
+    gatheringView.guideScroll = gScroll
     gatheringView.scrollChild = CreateFrame("Frame", nil, gScroll); gatheringView.scrollChild:SetSize(830, 1); gScroll:SetScrollChild(gatheringView.scrollChild)
+
+    if ns.Trainers and ns.Trainers.CreatePanel then
+        local gtp = ns.Trainers:CreatePanel(gatheringView)
+        gtp:SetPoint("TOPLEFT", 12, -136)
+        gtp:SetPoint("BOTTOMRIGHT", -12, 12)
+        gatheringView.trainersPanel = gtp
+    end
 
     -- LEGACY POINTS HOST SUB-VIEW
     legacyHostView = CreateFrame("Frame", nil, f)
@@ -1487,14 +1635,14 @@ end
 local lootFrame = CreateFrame("Frame")
 lootFrame:SetScript("OnEvent", function(_, event, msg)
     if not Professions._enabled then return end
-    if event == "BAG_UPDATE_DELAYED" or event == "SKILL_LINES_CHANGED" then
+    if event == "BAG_UPDATE_DELAYED" or event == "SKILL_LINES_CHANGED" or event == "ZONE_CHANGED_NEW_AREA" or event == "ZONE_CHANGED" then
         if profFrame and profFrame:IsShown() then
             if activeSubTab == "CRAFTING" then RefreshCraftingView()
             elseif activeSubTab == "GATHERING" then RefreshGatheringView()
             elseif activeSubTab == "LOCKPICKING" then RefreshLockpickingView()
             elseif activeSubTab == "LEGACY" and Professions._legacyRefresh then Professions._legacyRefresh() end
         end
-        if Professions._refreshSuggestions and ns.mainFrame and ns.mainFrame:IsShown() and ns.activeTab == "Suggestions" then
+        if (event == "BAG_UPDATE_DELAYED" or event == "SKILL_LINES_CHANGED") and Professions._refreshSuggestions and ns.mainFrame and ns.mainFrame:IsShown() and ns.activeTab == "Suggestions" then
             Professions._refreshSuggestions()
         end
         return
@@ -1528,6 +1676,8 @@ function Professions:OnEnable()
     lootFrame:RegisterEvent("CHAT_MSG_LOOT")
     lootFrame:RegisterEvent("BAG_UPDATE_DELAYED")
     lootFrame:RegisterEvent("SKILL_LINES_CHANGED")
+    lootFrame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+    lootFrame:RegisterEvent("ZONE_CHANGED")
     ns:RegisterTab("Professions", BuildProfessionsTab, function()
         if profFrame and profFrame.SelectSubTab then profFrame.SelectSubTab(activeSubTab) end
     end)

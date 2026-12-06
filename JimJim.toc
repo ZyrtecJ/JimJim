@@ -13,6 +13,7 @@ Modules\Home.lua
 Modules\TradeBoard.lua
 Modules\ItemTracker.lua
 Modules\Gold.lua
+Modules\Trainers.lua
 Modules\Professions.lua
 Modules\LegacyPoints.lua
 Modules\Angler.lua

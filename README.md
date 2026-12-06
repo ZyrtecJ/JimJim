@@ -38,7 +38,8 @@ World of Warcraft\_forever_\Interface\AddOns\JimJim\
     ├── LegacyPoints.lua
     ├── Professions.lua
     ├── Specializations.lua
-    └── TradeBoard.lua
+    ├── TradeBoard.lua
+    └── Trainers.lua
 ```
 
 Launch or `/reload` WoW Forever and make sure **JimJim** is enabled on your AddOns screen.
@@ -50,6 +51,7 @@ Launch or `/reload` WoW Forever and make sure **JimJim** is enabled on your AddO
 | Command / Action | Behavior |
 | --- | --- |
 | `/jj` or `/jimjim` | Toggle the main JimJim window |
+| `/jj trainers [profession]` | Open the **Trainers** tab for a profession (with **Show on Map** pins & **Nearby Only** filter) |
 | `/jj legacy [150\|225\|300]` | Open **Legacy Point Shortcuts** (optionally targeting 150, 225, 300, or a profession name) |
 | `/jj 150`, `/jj 225`, `/jj 300` | Jump straight to the matching Legacy Point milestone |
 | `/jj list` *(or `shop`, `track`)* | Toggle the floating **Shopping List** window |
@@ -77,8 +79,9 @@ Displays an interactive 3D character model (drag to rotate) set against **custom
 
 ### Professions & Suggestions
 **Professions** is organized into **Gathering**, **Crafting**, **Legacy Point Shortcuts**, **Lockpicking**, and **Angler**:
-* **Crafting**: 1–300 WoW Forever leveling brackets with faction-aware trainer/vendor sources, live bag-and-bank material counts, one-click **Shopping List** tracking, a combat-safe **Open Profession** button, and a **Legacy Point Shortcut** jump button.
-* **Gathering**: Mining, Herbalism, Skinning, and Fishing 1–300 zone brackets (including Forever custom zones) with an **Open Map** button and a **Start Farming** toggle that launches a floating session tracker calculating looted items and gold per hour.
+* **Crafting**: 1–300 WoW Forever leveling brackets with faction-aware trainer/vendor sources, live bag-and-bank material counts, one-click **Shopping List** tracking, a combat-safe **Open Profession** button, a **Legacy Point Shortcut** jump button, and a built-in **Guide / Trainers** toggle.
+* **Gathering**: Mining, Herbalism, Skinning, and Fishing 1–300 zone brackets (including Forever custom zones) with an **Open Map** button, a **Start Farming** toggle that launches a floating session tracker calculating looted items and gold per hour, and a built-in **Leveling Guide / Trainers** toggle.
+* **Profession Trainers (All 12 Professions)**: Every Crafting and Gathering profession includes a dedicated **Trainers** tab organized by rank tier (**Apprentice**, **Journeyman**, **Expert**, **Artisan**, plus key leveling vendors/quests) with live **`[LEARNED]`** / **`[READY TO LEARN]`** / **`[NEXT]`** badges, smart banner callouts when you're ready for the next tier, a **`Nearby Only`** filter with **`[HERE]`** / **`[NEARBY]`** tags, town crafting-station tips (forges, anvils, cooking fires, and supply vendors), and a **`Show on Map`** button on every trainer that opens your World Map and drops a pin (works standalone with default World Map or OpenMap, plus optional TomTom waypoints if installed).
 * **Lockpicking**: Rogue 1–300 routes with `5× Level` skill cap tracking and map shortcuts.
 * **Suggestions**: Consolidates all of your character's active leveling next steps across primary professions, secondaries, and Lockpicking into one screen.
 

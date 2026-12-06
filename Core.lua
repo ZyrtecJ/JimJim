@@ -437,8 +437,13 @@ SlashCmdList["JIMJIM"] = function(msg)
             ns:OpenLegacyPoints(arg)
         else ns:Print("Professions module is disabled in Settings.") end
         return
+    elseif cmd == "trainers" or cmd == "trainer" then
+        if ns:IsModuleEnabled("Professions") and ns.OpenProfessionTrainers then
+            ns:OpenProfessionTrainers(rest)
+        else ns:Print("Professions module is disabled in Settings.") end
+        return
     elseif cmd == "help" then
-        ns:Print("Commands: |cffe6c052/jj|r (Main Window) | |cffe6c052/jj legacy [150|225|300]|r (Legacy Point Shortcuts) | |cffe6c052/jj list|r (Shopping List) | |cffe6c052/jj board|r (Message Board) | |cffe6c052/jj fish|r (Fishing Bar) | |cffe6c052/jj farm|r (Farming Session) | |cffe6c052/jj config|r | |cffe6c052/jj status|r")
+        ns:Print("Commands: |cffe6c052/jj|r (Main Window) | |cffe6c052/jj trainers [prof]|r (Profession Trainers) | |cffe6c052/jj legacy [150|225|300]|r (Legacy Point Shortcuts) | |cffe6c052/jj list|r (Shopping List) | |cffe6c052/jj board|r (Message Board) | |cffe6c052/jj fish|r (Fishing Bar) | |cffe6c052/jj farm|r (Farming Session) | |cffe6c052/jj config|r | |cffe6c052/jj status|r")
         return
     elseif cmd == "toggle" and rest then
         local target = string.lower(strtrim(rest))
