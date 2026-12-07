@@ -619,6 +619,37 @@ local function FindActiveStep(steps, skill, maxSkill)
     return steps[#steps], #steps
 end
 
+local function GetAdjustedCraftStep(step, curSkill, knowsProf)
+    if not step then return 0, {}, false, 0 end
+    local fullQty = tonumber(step.qty) or 1
+    local fullMats = step.mats or {}
+    -- Do not scale rank milestones, 1-off tools, unlearned professions, or steps not yet started
+    if step.reqMaxSkill or fullQty <= 1 or (not knowsProf) or (not curSkill) or curSkill <= step.min then
+        return fullQty, fullMats, false, step.min
+    end
+    -- Already past this bracket: keep full reference values for browsing
+    if curSkill >= step.max then
+        return fullQty, fullMats, false, step.min
+    end
+    local span = math.max(1, (step.max or step.min + 1) - (step.min or 0))
+    local remPoints = math.max(1, (step.max or curSkill + 1) - curSkill)
+    local remQty = math.max(remPoints, math.ceil(fullQty * (remPoints / span)))
+    if remQty >= fullQty then
+        return fullQty, fullMats, false, curSkill
+    end
+    local adjMats = {}
+    for _, m in ipairs(fullMats) do
+        local perCraft = (tonumber(m.qty) or 0) / math.max(1, fullQty)
+        table.insert(adjMats, {
+            id = m.id,
+            name = m.name,
+            qty = math.max(1, math.ceil(perCraft * remQty)),
+        })
+    end
+    return remQty, adjMats, true, curSkill
+end
+ns.GetAdjustedCraftStep = GetAdjustedCraftStep
+
 function ns:GetNextStepSuggestions()
     local suggestions = {}
     local learnedMap = {}
@@ -637,11 +668,19 @@ function ns:GetNextStepSuggestions()
         elseif CRAFTING_GUIDES[p.name] then
             local step, idx = FindActiveStep(CRAFTING_GUIDES[p.name], p.skill, p.maxSkill)
             if step and p.skill < 300 then
-                local rangeLabel = step.reqMaxSkill and string.format("Req %d", step.min) or string.format("%d-%d", step.min, step.max)
-                local actionLabel = step.reqMaxSkill and "Unlock Rank" or string.format("Craft ~%dx", step.qty)
+                local adjQty, adjMats, isPartial, startSkill = GetAdjustedCraftStep(step, p.skill, true)
+                local rangeLabel = step.reqMaxSkill and string.format("Req %d", step.min) or string.format("%d-%d", startSkill, step.max)
+                local actionLabel
+                if step.reqMaxSkill then
+                    actionLabel = "Unlock Rank"
+                elseif isPartial then
+                    actionLabel = string.format("Craft ~%dx left", adjQty)
+                else
+                    actionLabel = string.format("Craft ~%dx", adjQty)
+                end
                 table.insert(suggestions, {
                     profName = p.name, icon = p.icon, skill = p.skill, maxSkill = p.maxSkill,
-                    isGather = false, stepIndex = idx, mats = step.mats, stepName = step.name,
+                    isGather = false, stepIndex = idx, mats = adjMats, stepName = step.name,
                     title = string.format("Level %s: %s (%s)", p.name, step.name, rangeLabel),
                     detail = string.format("(%d / %d)  %s  •  %s", p.skill, p.maxSkill, actionLabel, GetFactionSource(step.source)),
                 })
@@ -857,6 +896,119 @@ local GATHER_STEP_ICONS = {
 }
 local LOCKPICK_STEP_ICONS = { 16882, 6354, 16883, 16884, 16885 }
 
+-- "What you can gather" node tables with Classic skill-up thresholds (req / yellow / green / gray)
+local GATHER_TOOLS = {
+    ["Mining"]    = { id = 2901, name = "Mining Pick",    tip = "Find Minerals shows ore veins on your minimap (switch on in Spellbook; resets on death)." },
+    ["Herbalism"] = { id = nil,  name = nil,              tip = "Find Herbs shows herbs on your minimap (switch on in Spellbook; resets on death)." },
+    ["Skinning"]  = { id = 7005, name = "Skinning Knife", tip = "Max skinnable mob level is roughly Skill / 5 (up to Lv 60 at Skill 300)." },
+    ["Fishing"]   = { id = 6256, name = "Fishing Pole",   isPole = true, tip = "Use Lures (+25 to +100) to avoid fish escaping in higher-level zones." },
+}
+
+local GATHER_NODES = {
+    ["Mining"] = {
+        { id = 2770,  name = "Copper Vein",             req = 1,   yellow = 25,  green = 50,  gray = 100, zones = "Elwynn, Dun Morogh, Durotar, Mulgore, Tirisfal, Darkshore" },
+        { id = 2771,  name = "Tin Vein",                req = 65,  yellow = 90,  green = 115, gray = 165, zones = "Redridge, Wetlands, Hillsbrad, Barrens, Ashenvale, Thousand Needles" },
+        { id = 3340,  name = "Incendicite Mineral Vein",req = 65,  yellow = 90,  green = 115, gray = 165, zones = "Wetlands (Thelgen Rock cave)" },
+        { id = 2775,  name = "Silver Vein",             req = 75,  yellow = 100, green = 125, gray = 175, zones = "Rare spawn replacing Tin Veins" },
+        { id = 4278,  name = "Lesser Bloodstone",       req = 75,  yellow = 100, green = 125, gray = 175, zones = "Arathi Highlands (Hammerfall cave)" },
+        { id = 2772,  name = "Iron Deposit",            req = 125, yellow = 150, green = 175, gray = 225, zones = "Arathi Highlands, Desolace, Thousand Needles, Badlands, STV" },
+        { id = 5833,  name = "Indurium Mineral Vein",   req = 150, yellow = 175, green = 200, gray = 250, zones = "Uldaman / Badlands" },
+        { id = 2776,  name = "Gold Vein",               req = 155, yellow = 180, green = 205, gray = 255, zones = "Rare spawn replacing Iron Deposits" },
+        { id = 3858,  name = "Mithril Deposit",         req = 175, yellow = 200, green = 225, gray = 275, zones = "Badlands, Hinterlands, Tanaris, Felwood, Searing Gorge, Blasted Lands" },
+        { id = 7911,  name = "Truesilver Deposit",      req = 230, yellow = 255, green = 280, gray = 330, zones = "Rare spawn replacing Mithril & Small Thorium" },
+        { id = 11370, name = "Dark Iron Deposit",       req = 230, yellow = 255, green = 280, gray = 330, zones = "Searing Gorge, Burning Steppes, Blackrock Depths" },
+        { id = 10620, name = "Small Thorium Vein",      req = 245, yellow = 270, green = 295, gray = 345, zones = "Un'Goro Crater, Felwood, Blasted Lands, WPL, Burning Steppes" },
+        { id = 12363, name = "Rich Thorium Vein",       req = 275, yellow = 300, green = 325, gray = 375, zones = "Eastern Plaguelands, Winterspring, Silithus, Un'Goro Crater" },
+    },
+    ["Herbalism"] = {
+        { id = 2447,  name = "Peacebloom",         req = 1,   yellow = 25,  green = 50,  gray = 100, zones = "Starter zones" },
+        { id = 765,   name = "Silverleaf",         req = 1,   yellow = 25,  green = 50,  gray = 100, zones = "Starter zones" },
+        { id = 2449,  name = "Earthroot",          req = 15,  yellow = 40,  green = 65,  gray = 115, zones = "Starter zones, Westfall, Loch Modan, Silverpine" },
+        { id = 785,   name = "Mageroyal",          req = 50,  yellow = 75,  green = 100, gray = 150, zones = "Westfall, Barrens, Silverpine, Darkshore, Hillsbrad" },
+        { id = 2450,  name = "Briarthorn",         req = 70,  yellow = 95,  green = 120, gray = 170, zones = "Barrens, Duskwood, Redridge, Hillsbrad, Ashenvale" },
+        { id = 3820,  name = "Stranglekelp",       req = 85,  yellow = 110, green = 135, gray = 185, zones = "Coastal waters (Darkshore, Westfall, Wetlands, STV)" },
+        { id = 2453,  name = "Bruiseweed",         req = 100, yellow = 125, green = 150, gray = 200, zones = "Hillsbrad, Ashenvale, Barrens, Stonetalon, Redridge" },
+        { id = 3355,  name = "Wild Steelbloom",    req = 115, yellow = 140, green = 165, gray = 215, zones = "Arathi, Stranglethorn, Stonetalon, Thousand Needles" },
+        { id = 3369,  name = "Grave Moss",         req = 120, yellow = 145, green = 170, gray = 220, zones = "Graveyards (Duskwood, Wetlands, Desolace, Arathi)" },
+        { id = 3356,  name = "Kingsblood",         req = 125, yellow = 150, green = 175, gray = 225, zones = "Hillsbrad, Arathi, STV, Ashenvale, Wetlands, Desolace" },
+        { id = 3357,  name = "Liferoot",           req = 150, yellow = 175, green = 200, gray = 250, zones = "Near water in Wetlands, Hillsbrad, STV, Dustwallow" },
+        { id = 3818,  name = "Fadeleaf",           req = 160, yellow = 185, green = 210, gray = 260, zones = "Swamp of Sorrows, Arathi, STV, Hinterlands" },
+        { id = 3821,  name = "Goldthorn",          req = 170, yellow = 195, green = 220, gray = 270, zones = "Arathi, Dustwallow, STV, Feralas, Hinterlands, Swamp of Sorrows" },
+        { id = 3358,  name = "Khadgar's Whisker",  req = 185, yellow = 210, green = 235, gray = 285, zones = "Swamp of Sorrows, Hinterlands, STV, Feralas, Arathi" },
+        { id = 3819,  name = "Wintersbite",        req = 195, yellow = 220, green = 245, gray = 295, zones = "Alterac Mountains" },
+        { id = 4625,  name = "Firebloom",          req = 205, yellow = 230, green = 255, gray = 305, zones = "Tanaris, Badlands, Searing Gorge, Blasted Lands" },
+        { id = 8831,  name = "Purple Lotus",       req = 210, yellow = 235, green = 260, gray = 310, zones = "Hinterlands, Azshara, Feralas, Tanaris, Ashenvale" },
+        { id = 8836,  name = "Arthas' Tears",      req = 220, yellow = 245, green = 270, gray = 320, zones = "Western & Eastern Plaguelands, Felwood" },
+        { id = 8838,  name = "Sungrass",           req = 230, yellow = 255, green = 280, gray = 330, zones = "Hinterlands, Feralas, Felwood, Un'Goro, Azshara" },
+        { id = 8839,  name = "Blindweed",          req = 235, yellow = 260, green = 285, gray = 335, zones = "Swamp of Sorrows, Un'Goro Crater" },
+        { id = 8845,  name = "Ghost Mushroom",     req = 245, yellow = 270, green = 295, gray = 345, zones = "Caves in Hinterlands, Maraudon, Dire Maul" },
+        { id = 8846,  name = "Gromsblood",         req = 250, yellow = 275, green = 300, gray = 350, zones = "Felwood, Blasted Lands, Desolace, Ashenvale" },
+        { id = 13464, name = "Golden Sansam",      req = 260, yellow = 285, green = 310, gray = 360, zones = "Azshara, Un'Goro, Felwood, Hinterlands, Feralas" },
+        { id = 13463, name = "Dreamfoil",          req = 270, yellow = 295, green = 320, gray = 370, zones = "Un'Goro, Azshara, Burning Steppes, EPL, Felwood" },
+        { id = 13465, name = "Mountain Silversage",req = 280, yellow = 305, green = 330, gray = 380, zones = "Winterspring, Azshara, Felwood, EPL, Un'Goro, Burning Steppes" },
+        { id = 13466, name = "Plaguebloom",        req = 285, yellow = 310, green = 335, gray = 385, zones = "Eastern & Western Plaguelands, Felwood" },
+        { id = 13467, name = "Icecap",             req = 290, yellow = 315, green = 340, gray = 390, zones = "Winterspring" },
+        { id = 13468, name = "Black Lotus",        req = 300, yellow = 325, green = 350, gray = 400, zones = "EPL, Winterspring, Silithus, Burning Steppes" },
+    },
+    ["Skinning"] = {
+        { id = 2934,  name = "Ruined / Light Leather", req = 1,   yellow = 50,  green = 75,  gray = 110, zones = "Level 1-18 beasts (Starter zones, Westfall, Barrens, Loch Modan)" },
+        { id = 2319,  name = "Medium Leather",         req = 75,  yellow = 115, green = 140, gray = 175, zones = "Level 18-30 beasts (Wetlands, Duskwood, Hillsbrad, Thousand Needles)" },
+        { id = 4234,  name = "Heavy Leather",          req = 125, yellow = 165, green = 195, gray = 230, zones = "Level 30-42 beasts (STV, Arathi, Desolace, Dustwallow, Badlands)" },
+        { id = 4304,  name = "Thick Leather",          req = 175, yellow = 215, green = 245, gray = 280, zones = "Level 42-50 beasts (Feralas, Hinterlands, Tanaris, Searing Gorge)" },
+        { id = 8170,  name = "Rugged Leather",         req = 225, yellow = 265, green = 290, gray = 325, zones = "Level 50-58 beasts (Un'Goro, Felwood, Winterspring, WPL, EPL)" },
+        { id = 15417, name = "Devilsaur Leather",      req = 275, yellow = 295, green = 310, gray = 330, zones = "Level 55+ Elites (Un'Goro Devilsaurs, Winterspring Chimaeras)" },
+        { id = 17012, name = "Core / Boss Hides",      req = 300, yellow = 310, green = 315, gray = 330, zones = "Raid beasts (Molten Core, Onyxia, ZG; +Skinning gear helps)" },
+    },
+    ["Fishing"] = {
+        { id = 6291,  name = "Starter Waters",         req = 1,   yellow = 50,  green = 75,  gray = 100, zones = "Elwynn, Dun Morogh, Teldrassil, Durotar, Mulgore, Tirisfal" },
+        { id = 6289,  name = "Capital & Low Zones",    req = 50,  yellow = 100, green = 135, gray = 175, zones = "Stormwind, Ironforge, Darnassus, Orgrimmar, Barrens, Westfall" },
+        { id = 6358,  name = "Coastal / Mid Waters",   req = 100, yellow = 150, green = 185, gray = 225, zones = "Darkshore, Wetlands, Hillsbrad, Ashenvale, Loch Modan" },
+        { id = 8365,  name = "Dustwallow & STV",       req = 150, yellow = 200, green = 235, gray = 275, zones = "Dustwallow Marsh, Stranglethorn Vale, Desolace, Arathi" },
+        { id = 13759, name = "High-Level Inland",      req = 225, yellow = 265, green = 290, gray = 325, zones = "Felwood, Feralas, Un'Goro Crater, Tanaris, Hinterlands" },
+        { id = 13888, name = "End-Game Coasts",        req = 275, yellow = 300, green = 325, gray = 360, zones = "Azshara, Winterspring, Eastern Plaguelands (use Bright Baubles!)" },
+    },
+}
+
+local function GetNodeSkillColor(skill, node)
+    if skill < node.req then return 0.92, 0.28, 0.26, "|cffff4a44" end
+    if skill < node.yellow then return 1.0, 0.52, 0.18, "|cffff852e" end
+    if skill < node.green then return 1.0, 0.88, 0.25, "|cffffe040" end
+    if skill < node.gray then return 0.30, 0.85, 0.36, "|cff4cd95c" end
+    return 0.55, 0.55, 0.55, "|cff8c8c8c"
+end
+
+local function PlayerHasGatherTool(toolInfo)
+    if not toolInfo then return true end
+    if toolInfo.isPole then
+        local mh = GetInventoryItemID and GetInventoryItemID("player", 16)
+        if mh then
+            local nm, _, _, _, _, _, sub = ns:SafeGetItemInfo(mh)
+            if (sub and string.lower(sub):find("fishing", 1, true)) or (nm and string.lower(nm):find("fishing pole", 1, true)) then
+                return true
+            end
+        end
+        if C_Container and C_Container.GetContainerNumSlots then
+            for bag = 0, (NUM_BAG_SLOTS or 4) do
+                for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
+                    local info = C_Container.GetContainerItemInfo(bag, slot)
+                    if info and info.itemID then
+                        local nm, _, _, _, _, _, sub = ns:SafeGetItemInfo(info.itemID)
+                        if (sub and string.lower(sub):find("fishing", 1, true)) or (nm and string.lower(nm):find("fishing pole", 1, true)) then
+                            return true
+                        end
+                    end
+                end
+            end
+        end
+        return false
+    end
+    if not toolInfo.id then return true end
+    return (ns:SafeGetItemCount(toolInfo.id, false) or 0) > 0
+end
+
+local favCraftRows = {}
+local favShowAllProfs = false
+
 local function RefreshCraftingView()
     if not craftingView or not craftingView:IsShown() then return end
     local mySkillMap = {}
@@ -895,32 +1047,33 @@ local function RefreshCraftingView()
     end
     craftingView.headerTitle:SetText(string.format("%s %s   |cffaaaaaa(%d / %d)|r   •   %s", profIconStr, selectedCraftProf, curSkill, curMax, hint))
 
-    if craftingView.guideTabBtn and craftingView.trainersTabBtn then
-        if craftInnerTab == "TRAINERS" then
-            ns.UI:SetBackdropColors(craftingView.guideTabBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft)
-            craftingView.guideTabBtn.txt:SetTextColor(0.8, 0.8, 0.8)
-            ns.UI:SetBackdropColors(craftingView.trainersTabBtn, ns.UI.COLORS.active, ns.UI.COLORS.gold)
-            craftingView.trainersTabBtn.txt:SetTextColor(1, 0.88, 0.4)
-            craftingView.trainersTabBtn.txt:SetText("Trainers")
-        else
-            ns.UI:SetBackdropColors(craftingView.guideTabBtn, ns.UI.COLORS.active, ns.UI.COLORS.gold)
-            craftingView.guideTabBtn.txt:SetTextColor(1, 0.88, 0.4)
-            if rankAlert then
-                ns.UI:SetBackdropColors(craftingView.trainersTabBtn, { 0.24, 0.18, 0.06, 0.95 }, ns.UI.COLORS.gold)
-                craftingView.trainersTabBtn.txt:SetTextColor(1, 0.88, 0.35)
-                craftingView.trainersTabBtn.txt:SetText("Trainers (!)")
+    if craftingView.guideTabBtn and craftingView.favTabBtn and craftingView.trainersTabBtn then
+        local allFavs = ns.GetFavoriteRecipes and ns:GetFavoriteRecipes() or {}
+        local profFavs = ns.GetFavoriteRecipes and ns:GetFavoriteRecipes(selectedCraftProf) or {}
+        local favCount = favShowAllProfs and #allFavs or #profFavs
+        craftingView.favTabBtn.txt:SetText(favCount > 0 and string.format("Favorites (%d)", favCount) or "Favorites")
+
+        local function StyleInnerBtn(b, active, alertGold)
+            if active then
+                ns.UI:SetBackdropColors(b, ns.UI.COLORS.active, ns.UI.COLORS.gold)
+                b.txt:SetTextColor(1, 0.88, 0.4)
+            elseif alertGold then
+                ns.UI:SetBackdropColors(b, { 0.24, 0.18, 0.06, 0.95 }, ns.UI.COLORS.gold)
+                b.txt:SetTextColor(1, 0.88, 0.35)
             else
-                ns.UI:SetBackdropColors(craftingView.trainersTabBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft)
-                craftingView.trainersTabBtn.txt:SetTextColor(0.85, 0.85, 0.85)
-                craftingView.trainersTabBtn.txt:SetText("Trainers")
+                ns.UI:SetBackdropColors(b, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft)
+                b.txt:SetTextColor(0.82, 0.82, 0.82)
             end
         end
+        StyleInnerBtn(craftingView.guideTabBtn, craftInnerTab == "GUIDE", false)
+        StyleInnerBtn(craftingView.favTabBtn, craftInnerTab == "FAVORITES", false)
+        StyleInnerBtn(craftingView.trainersTabBtn, craftInnerTab == "TRAINERS", rankAlert ~= nil)
+        craftingView.trainersTabBtn.txt:SetText((craftInnerTab ~= "TRAINERS" and rankAlert) and "Trainers (!)" or "Trainers")
     end
 
-    if craftingView.openProfBtn and not (InCombatLockdown and InCombatLockdown()) then
+    if craftingView.openProfBtn then
         if knowsProf then
-            craftingView.openProfBtn:SetAttribute("type", "spell")
-            craftingView.openProfBtn:SetAttribute("spell", selectedCraftProf)
+            craftingView.openProfBtn._profName = selectedCraftProf
             craftingView.openProfBtn.txt:SetText("Open " .. selectedCraftProf)
             craftingView.openProfBtn:Show()
         else
@@ -934,33 +1087,111 @@ local function RefreshCraftingView()
     end
 
     if displayStep then
-        local stepRangeText = displayStep.reqMaxSkill and string.format("Milestone %d", displayStep.min) or string.format("Step %d-%d", displayStep.min, displayStep.max)
-        craftingView.stepTitle:SetText(string.format("%s: |cffe6c052%s|r x%d   |cff888888(%s)|r", stepRangeText, displayStep.name, displayStep.qty, GetFactionSource(displayStep.source)))
+        local adjQty, adjMats, isPartial, startSkill = GetAdjustedCraftStep(displayStep, curSkill, knowsProf)
+        local stepRangeText = displayStep.reqMaxSkill and string.format("Milestone %d", displayStep.min) or string.format("Step %d-%d", startSkill, displayStep.max)
+        local qtyLabel = isPartial and string.format("~x%d left |cff888888(full: %d)|r", adjQty, displayStep.qty) or string.format("x%d", adjQty)
+        craftingView.stepTitle:SetText(string.format("%s: |cffe6c052%s|r %s   |cff888888(%s)|r", stepRangeText, displayStep.name, qtyLabel, GetFactionSource(displayStep.source)))
         local matParts = {}
-        for _, m in ipairs(displayStep.mats or {}) do
+        for _, m in ipairs(adjMats or {}) do
             local have = SafeGetItemCount(m.id)
             local mIcon = ns.UI.FormatInlineIcon and ns.UI:FormatInlineIcon(SafeGetItemIcon(m.id), 14) or ""
             table.insert(matParts, string.format("%s %s%s %d/%d|r", mIcon, have >= m.qty and "|cff44dd66" or "|cffffffff", m.name, have, m.qty))
         end
         craftingView.matsText:SetText(#matParts > 0 and ("Materials:  " .. table.concat(matParts, "   •   ")) or "Materials:  |cff888888None (Quest / Milestone)|r")
-        craftingView.shopBtn:SetShown(displayStep.mats and #displayStep.mats > 0)
+        craftingView.shopBtn:SetShown(adjMats and #adjMats > 0)
         craftingView.shopBtn:SetScript("OnClick", function()
             if ns.TrackItemsBatch then
-                ns:TrackItemsBatch(displayStep.mats, displayStep.name)
+                ns:TrackItemsBatch(adjMats, displayStep.name)
             elseif ns.TrackItem then
-                for _, m in ipairs(displayStep.mats or {}) do ns:TrackItem(m.id, m.qty, displayStep.name) end
+                for _, m in ipairs(adjMats or {}) do ns:TrackItem(m.id, m.qty, displayStep.name) end
             end
         end)
     end
 
     local showTrainers = (craftInnerTab == "TRAINERS") and (craftingView.trainersPanel ~= nil)
-    if craftingView.guideScroll then craftingView.guideScroll:SetShown(not showTrainers) end
-    if craftingView.trainersPanel then
-        craftingView.trainersPanel:SetShown(showTrainers)
-        if showTrainers then
-            craftingView.trainersPanel:Render(selectedCraftProf, curSkill, curMax, knowsProf)
-            return
+    local showFavs = (craftInnerTab == "FAVORITES") and (craftingView.favPanel ~= nil)
+    local showGuide = (not showTrainers) and (not showFavs)
+
+    if craftingView.banner then craftingView.banner:SetShown(showGuide) end
+    if craftingView.guideScroll then craftingView.guideScroll:SetShown(showGuide) end
+    if craftingView.favPanel then craftingView.favPanel:SetShown(showFavs) end
+    if craftingView.trainersPanel then craftingView.trainersPanel:SetShown(showTrainers) end
+
+    if showTrainers then
+        craftingView.trainersPanel:Render(selectedCraftProf, curSkill, curMax, knowsProf)
+        return
+    end
+
+    if showFavs then
+        local fp = craftingView.favPanel
+        local favList = ns.GetFavoriteRecipes and ns:GetFavoriteRecipes(favShowAllProfs and "ALL" or selectedCraftProf) or {}
+        if fp.scopeBtn then
+            fp.scopeBtn.txt:SetText(favShowAllProfs and "Showing: All Professions" or ("Showing: " .. selectedCraftProf))
         end
+        for _, r in ipairs(favCraftRows) do r:Hide() end
+        fp.emptyLbl:SetShown(#favList == 0)
+        if #favList == 0 then
+            fp.emptyLbl:SetText("No favorite recipes saved" .. (favShowAllProfs and " yet." or (" for " .. selectedCraftProf .. ".")) .. "\nClick the star (*) on any recipe in Crafting, Codex, or Gold to save it here.")
+        end
+        local fy = 0
+        for i, rec in ipairs(favList) do
+            local r = favCraftRows[i]
+            if not r then
+                r = CreateFrame("Frame", nil, fp.scrollChild, BackdropTemplateMixin and "BackdropTemplate")
+                r:SetSize(830, 44)
+                ns.UI:ApplyBackdrop(r, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
+                r.iconHolder = ns.UI:CreateFramedIcon(r, 28)
+                r.iconHolder:SetPoint("LEFT", 8, 0)
+                r.title = r:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+                r.title:SetPoint("TOPLEFT", r.iconHolder, "TOPRIGHT", 8, 1)
+                r.title:SetWidth(500); r.title:SetJustifyH("LEFT"); r.title:SetWordWrap(false)
+                r.mats = r:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+                r.mats:SetPoint("BOTTOMLEFT", r.iconHolder, "BOTTOMRIGHT", 8, -1)
+                r.mats:SetWidth(540); r.mats:SetJustifyH("LEFT"); r.mats:SetWordWrap(false)
+
+                r.unstarBtn = CreateFrame("Button", nil, r, BackdropTemplateMixin and "BackdropTemplate")
+                r.unstarBtn:SetSize(24, 24); r.unstarBtn:SetPoint("RIGHT", -8, 0)
+                ns.UI:ApplyBackdrop(r.unstarBtn, { 0.28, 0.21, 0.08, 0.95 }, ns.UI.COLORS.gold, 6)
+                r.unstarBtn.txt = r.unstarBtn:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+                r.unstarBtn.txt:SetPoint("CENTER"); r.unstarBtn.txt:SetText("|cffffd700*|r")
+
+                r.openBtn = CreateFrame("Button", nil, r, BackdropTemplateMixin and "BackdropTemplate")
+                r.openBtn:SetSize(74, 24); r.openBtn:SetPoint("RIGHT", r.unstarBtn, "LEFT", -6, 0)
+                ns.UI:ApplyBackdrop(r.openBtn, { 0.14, 0.22, 0.32, 0.95 }, { 0.35, 0.60, 0.92, 0.95 }, 6)
+                local obt = r.openBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); obt:SetPoint("CENTER"); obt:SetText("Open Prof")
+
+                r.shopBtn = CreateFrame("Button", nil, r, BackdropTemplateMixin and "BackdropTemplate")
+                r.shopBtn:SetSize(92, 24); r.shopBtn:SetPoint("RIGHT", r.openBtn, "LEFT", -6, 0)
+                ns.UI:ApplyBackdrop(r.shopBtn, { 0.16, 0.25, 0.14, 0.95 }, { 0.35, 0.65, 0.35, 0.95 }, 6)
+                local sbt = r.shopBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); sbt:SetPoint("CENTER"); sbt:SetText("Shopping List")
+
+                favCraftRows[i] = r
+            end
+            local firstID = rec.mats and rec.mats[1] and rec.mats[1].id
+            r.iconHolder.tex:SetTexture(rec.icon or (firstID and SafeGetItemIcon(firstID)) or (ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[rec.prof]) or 134400)
+            r.title:SetText(string.format("|cffe6c052%s|r   |cff888888(%s)|r", rec.name, rec.prof or ""))
+            local mp = {}
+            for _, m in ipairs(rec.mats or {}) do
+                local have = m.id and SafeGetItemCount(m.id) or 0
+                table.insert(mp, string.format("%s%s %d/%d|r", have >= (m.qty or 1) and "|cff44dd66" or "|cffcccccc", m.name or ("Item #" .. tostring(m.id)), have, m.qty or 1))
+            end
+            r.mats:SetText(#mp > 0 and table.concat(mp, "  •  ") or (rec.source ~= "" and rec.source or "No material breakdown stored"))
+            r.shopBtn:SetShown(rec.mats and #rec.mats > 0)
+            r.shopBtn:SetScript("OnClick", function()
+                if ns.TrackItemsBatch then ns:TrackItemsBatch(rec.mats, rec.name) end
+            end)
+            r.openBtn:SetScript("OnClick", function()
+                if ns.OpenProfessionWindow then ns:OpenProfessionWindow(rec.prof, rec.recipeID) end
+            end)
+            r.unstarBtn:SetScript("OnClick", function()
+                if ns.ToggleFavoriteRecipe then ns:ToggleFavoriteRecipe(rec) end
+                RefreshCraftingView()
+            end)
+            r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, -fy)
+            fy = fy + 48; r:Show()
+        end
+        fp.scrollChild:SetHeight(math.max(fy, 1))
+        return
     end
 
     for _, r in ipairs(craftStepRows) do r:Hide() end
@@ -976,18 +1207,41 @@ local function RefreshCraftingView()
             row.iconHolder = ns.UI:CreateFramedIcon(row, 26)
             row.iconHolder:SetPoint("LEFT", 8, 0)
             row.range = row:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); row.range:SetPoint("LEFT", row.iconHolder, "RIGHT", 8, 0); row.range:SetWidth(65); row.range:SetJustifyH("LEFT")
-            row.title = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); row.title:SetPoint("LEFT", row.range, "RIGHT", 6, 0); row.title:SetWidth(335); row.title:SetJustifyH("LEFT"); row.title:SetWordWrap(false)
-            row.source = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); row.source:SetPoint("LEFT", row.title, "RIGHT", 8, 0); row.source:SetPoint("RIGHT", -10, 0); row.source:SetJustifyH("RIGHT"); row.source:SetWordWrap(false)
+            row.title = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); row.title:SetPoint("LEFT", row.range, "RIGHT", 6, 0); row.title:SetWidth(320); row.title:SetJustifyH("LEFT"); row.title:SetWordWrap(false)
+            row.favBtn = CreateFrame("Button", nil, row, BackdropTemplateMixin and "BackdropTemplate")
+            row.favBtn:SetSize(22, 22); row.favBtn:SetPoint("RIGHT", -6, 0)
+            ns.UI:ApplyBackdrop(row.favBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 5)
+            row.favBtn.txt = row.favBtn:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+            row.favBtn.txt:SetPoint("CENTER"); row.favBtn.txt:SetText("*")
+            row.favBtn:SetScript("OnClick", function(self)
+                if self._favEntry and ns.ToggleFavoriteRecipe then
+                    ns:ToggleFavoriteRecipe(self._favEntry)
+                    RefreshCraftingView()
+                end
+            end)
+            row.favBtn:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+                GameTooltip:SetText(self._isFav and "Remove from Favorites" or "Add to Favorites", 1, 0.85, 0.35)
+                GameTooltip:Show()
+            end)
+            row.favBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            row.source = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); row.source:SetPoint("LEFT", row.title, "RIGHT", 8, 0); row.source:SetPoint("RIGHT", row.favBtn, "LEFT", -8, 0); row.source:SetJustifyH("RIGHT"); row.source:SetWordWrap(false)
             row:SetScript("OnClick", function(self)
                 if self._stepIdx then selectedStepIndex = self._stepIdx; RefreshCraftingView() end
             end)
             row:SetScript("OnEnter", function(self)
                 local st = self._step
                 if not st then return end
+                local rQty = self._adjQty or st.qty
+                local rMats = self._adjMats or st.mats or {}
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                GameTooltip:SetText(st.name .. " x" .. st.qty, 1, 0.85, 0.35)
+                if self._isPartial then
+                    GameTooltip:SetText(string.format("%s ~x%d left (full %d-%d: x%d)", st.name, rQty, st.min, st.max, st.qty), 1, 0.85, 0.35)
+                else
+                    GameTooltip:SetText(st.name .. " x" .. rQty, 1, 0.85, 0.35)
+                end
                 GameTooltip:AddLine("Source: " .. GetFactionSource(st.source), 0.7, 0.85, 1.0)
-                for _, m in ipairs(st.mats or {}) do
+                for _, m in ipairs(rMats) do
                     local mIc = ns.UI.FormatInlineIcon and ns.UI:FormatInlineIcon(SafeGetItemIcon(m.id), 14) or ""
                     GameTooltip:AddLine(string.format("  %s %s x%d (Have %d)", mIc, m.name, m.qty, SafeGetItemCount(m.id)), 0.9, 0.9, 0.9)
                 end
@@ -998,8 +1252,12 @@ local function RefreshCraftingView()
             row:SetScript("OnLeave", function() GameTooltip:Hide() end)
         end
 
+        local adjQty, adjMats, isPartial = GetAdjustedCraftStep(step, curSkill, knowsProf)
         row._stepIdx = i
         row._step = step
+        row._adjQty = adjQty
+        row._adjMats = adjMats
+        row._isPartial = isPartial
         local firstMatID = step.mats and step.mats[1] and step.mats[1].id
         row.iconHolder.tex:SetTexture(firstMatID and SafeGetItemIcon(firstMatID) or (ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[selectedCraftProf]) or 134400)
 
@@ -1020,8 +1278,25 @@ local function RefreshCraftingView()
         else
             row.range:SetText(string.format("%s%d - %d|r", tag, step.min, step.max))
         end
-        row.title:SetText(string.format("%s  x%d%s", step.name, step.qty, isCurrent and "  |cffffd700[You are here]|r" or ""))
+        local rowQtyText = isPartial and string.format("~x%d left", adjQty) or string.format("x%d", adjQty)
+        row.title:SetText(string.format("%s  %s%s", step.name, rowQtyText, isCurrent and "  |cffffd700[You are here]|r" or ""))
         row.source:SetText(GetFactionSource(step.source))
+        if row.favBtn then
+            local isFav = ns.IsFavoriteRecipe and ns:IsFavoriteRecipe(selectedCraftProf, step.name) or false
+            row.favBtn._isFav = isFav
+            row.favBtn._favEntry = {
+                name = step.name, prof = selectedCraftProf, mats = step.mats,
+                source = GetFactionSource(step.source), skill = step.min,
+                icon = firstMatID and SafeGetItemIcon(firstMatID) or nil,
+            }
+            if isFav then
+                ns.UI:SetBackdropColors(row.favBtn, { 0.28, 0.21, 0.08, 0.95 }, ns.UI.COLORS.gold)
+                row.favBtn.txt:SetText("|cffffd700*|r")
+            else
+                ns.UI:SetBackdropColors(row.favBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft)
+                row.favBtn.txt:SetText("|cff777777*|r")
+            end
+        end
 
         row:ClearAllPoints(); row:SetPoint("TOPLEFT", 0, -y)
         y = y + 40; row:Show()
@@ -1090,6 +1365,8 @@ local function RefreshGatheringView()
     end
 
     local showTrainers = (gatherInnerTab == "TRAINERS") and (gatheringView.trainersPanel ~= nil)
+    if gatheringView.banner then gatheringView.banner:SetShown(not showTrainers) end
+    if gatheringView.nodesCard then gatheringView.nodesCard:SetShown(not showTrainers) end
     if gatheringView.guideScroll then gatheringView.guideScroll:SetShown(not showTrainers) end
     if gatheringView.trainersPanel then
         gatheringView.trainersPanel:SetShown(showTrainers)
@@ -1097,6 +1374,60 @@ local function RefreshGatheringView()
             gatheringView.trainersPanel:Render(selectedGatherProf, curSkill, curMax, knowsProf)
             if gatheringView.UpdateFarmButton then gatheringView.UpdateFarmButton() end
             return
+        end
+    end
+
+    -- Required bag tool indicator on Gathering banner
+    if gatheringView.toolFrame then
+        local tInfo = GATHER_TOOLS[selectedGatherProf]
+        if tInfo and (tInfo.id or tInfo.isPole) then
+            local hasTool = PlayerHasGatherTool(tInfo)
+            gatheringView.toolFrame.iconHolder.tex:SetTexture(SafeGetItemIcon(tInfo.id or 6256))
+            gatheringView.toolFrame.lbl:SetText(hasTool and "|cff44dd66Tool in bags:|r" or "|cffff5555Needed in bags:|r")
+            gatheringView.toolFrame._toolInfo = tInfo
+            gatheringView.toolFrame._hasTool = hasTool
+            gatheringView.toolFrame:Show()
+        else
+            gatheringView.toolFrame:Hide()
+        end
+    end
+
+    -- Render "What you can gather" color-coded node icon grid
+    if gatheringView.nodesCard and gatheringView.nodeButtons then
+        local nodes = GATHER_NODES[selectedGatherProf] or {}
+        local cols = 14
+        local numRows = math.max(1, math.ceil(#nodes / cols))
+        local cardH = (numRows == 1) and 86 or 132
+        gatheringView.nodesCard:SetHeight(cardH)
+        if gatheringView.guideScroll then
+            gatheringView.guideScroll:ClearAllPoints()
+            gatheringView.guideScroll:SetPoint("TOPLEFT", 12, -(162 + cardH))
+            gatheringView.guideScroll:SetPoint("BOTTOMRIGHT", -30, 12)
+        end
+
+        for idx, nb in ipairs(gatheringView.nodeButtons) do
+            local node = nodes[idx]
+            if node then
+                local r, g, b, hex = GetNodeSkillColor(curSkill, node)
+                local canGather = (curSkill >= node.req)
+                nb.iconHolder.tex:SetTexture(SafeGetItemIcon(node.id))
+                if nb.iconHolder.tex.SetDesaturated then
+                    nb.iconHolder.tex:SetDesaturated(not canGather)
+                end
+                nb.iconHolder.tex:SetAlpha(canGather and 1.0 or 0.55)
+                nb.reqTxt:SetText(tostring(node.req))
+                nb.reqTxt:SetTextColor(r, g, b)
+                nb._node = node
+                nb._curSkill = curSkill
+                nb._hex = hex
+                local c = (idx - 1) % cols
+                local rowI = math.floor((idx - 1) / cols)
+                nb:ClearAllPoints()
+                nb:SetPoint("TOPLEFT", 12 + c * 59, -24 - rowI * 46)
+                nb:Show()
+            else
+                nb:Hide()
+            end
         end
     end
 
@@ -1357,49 +1688,81 @@ local function BuildProfessionsTab(parent)
         craftingView.profBtns[i] = card
     end
 
-    local cBanner = CreateFrame("Frame", nil, craftingView, BackdropTemplateMixin and "BackdropTemplate")
-    cBanner:SetPoint("TOPLEFT", 12, -98); cBanner:SetSize(854, 82); ns.UI:ApplyBackdrop(cBanner, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
-    craftingView.headerTitle = cBanner:CreateFontString(nil, "ARTWORK", "GameFontNormal"); craftingView.headerTitle:SetPoint("TOPLEFT", 12, -8); craftingView.headerTitle:SetWidth(568); craftingView.headerTitle:SetJustifyH("LEFT"); craftingView.headerTitle:SetWordWrap(false)
-    craftingView.stepTitle = cBanner:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); craftingView.stepTitle:SetPoint("TOPLEFT", craftingView.headerTitle, "BOTTOMLEFT", 0, -5); craftingView.stepTitle:SetWidth(568); craftingView.stepTitle:SetJustifyH("LEFT"); craftingView.stepTitle:SetWordWrap(false)
-    craftingView.matsText = cBanner:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); craftingView.matsText:SetPoint("TOPLEFT", craftingView.stepTitle, "BOTTOMLEFT", 0, -5); craftingView.matsText:SetWidth(568); craftingView.matsText:SetJustifyH("LEFT")
+    -- Inner Tab Bar for Crafting: [Leveling Guide] [Favorites] [Trainers]  ...  [Legacy Point Shortcut] [Open Prof]
+    craftingView.guideTabBtn = CreateFrame("Button", nil, craftingView, BackdropTemplateMixin and "BackdropTemplate")
+    craftingView.guideTabBtn:SetSize(108, 24); craftingView.guideTabBtn:SetPoint("TOPLEFT", 12, -96)
+    ns.UI:ApplyBackdrop(craftingView.guideTabBtn, ns.UI.COLORS.active, ns.UI.COLORS.gold, 8)
+    craftingView.guideTabBtn.txt = craftingView.guideTabBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); craftingView.guideTabBtn.txt:SetPoint("CENTER"); craftingView.guideTabBtn.txt:SetText("Leveling Guide")
+    craftingView.guideTabBtn:SetScript("OnClick", function() craftInnerTab = "GUIDE"; RefreshCraftingView() end)
 
-    craftingView.shopBtn = CreateFrame("Button", nil, cBanner, BackdropTemplateMixin and "BackdropTemplate")
-    craftingView.shopBtn:SetSize(110, 22); craftingView.shopBtn:SetPoint("TOPRIGHT", -10, -8)
-    ns.UI:ApplyBackdrop(craftingView.shopBtn, { 0.16, 0.25, 0.14, 0.95 }, { 0.35, 0.65, 0.35, 0.95 }, 8)
-    local st = craftingView.shopBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); st:SetPoint("CENTER"); st:SetText("Shopping List")
+    craftingView.favTabBtn = CreateFrame("Button", nil, craftingView, BackdropTemplateMixin and "BackdropTemplate")
+    craftingView.favTabBtn:SetSize(102, 24); craftingView.favTabBtn:SetPoint("LEFT", craftingView.guideTabBtn, "RIGHT", 6, 0)
+    ns.UI:ApplyBackdrop(craftingView.favTabBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
+    craftingView.favTabBtn.txt = craftingView.favTabBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); craftingView.favTabBtn.txt:SetPoint("CENTER"); craftingView.favTabBtn.txt:SetText("Favorites")
+    craftingView.favTabBtn:SetScript("OnClick", function() craftInnerTab = "FAVORITES"; RefreshCraftingView() end)
 
-    craftingView.costBtn = CreateFrame("Button", nil, cBanner, BackdropTemplateMixin and "BackdropTemplate")
-    craftingView.costBtn:SetSize(136, 22); craftingView.costBtn:SetPoint("RIGHT", craftingView.shopBtn, "LEFT", -6, 0)
-    ns.UI:ApplyBackdrop(craftingView.costBtn, { 0.26, 0.20, 0.08, 0.95 }, { 0.85, 0.68, 0.25, 0.95 }, 8)
-    local cst = craftingView.costBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); cst:SetPoint("CENTER"); cst:SetText("Legacy Point Shortcut")
-
-    craftingView.openProfBtn = CreateFrame("Button", nil, cBanner, "SecureActionButtonTemplate,BackdropTemplate")
-    craftingView.openProfBtn:SetSize(110, 22); craftingView.openProfBtn:SetPoint("TOPRIGHT", craftingView.shopBtn, "BOTTOMRIGHT", 0, -6)
-    craftingView.openProfBtn:RegisterForClicks("LeftButtonUp")
-    craftingView.openProfBtn:SetAttribute("useOnKeyDown", false)
-    ns.UI:ApplyBackdrop(craftingView.openProfBtn, { 0.14, 0.22, 0.32, 0.95 }, { 0.35, 0.60, 0.92, 0.95 }, 8)
-    craftingView.openProfBtn.txt = craftingView.openProfBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); craftingView.openProfBtn.txt:SetPoint("CENTER"); craftingView.openProfBtn.txt:SetText("Open Prof")
-
-    craftingView.trainersTabBtn = CreateFrame("Button", nil, cBanner, BackdropTemplateMixin and "BackdropTemplate")
-    craftingView.trainersTabBtn:SetSize(78, 22); craftingView.trainersTabBtn:SetPoint("RIGHT", craftingView.openProfBtn, "LEFT", -6, 0)
+    craftingView.trainersTabBtn = CreateFrame("Button", nil, craftingView, BackdropTemplateMixin and "BackdropTemplate")
+    craftingView.trainersTabBtn:SetSize(94, 24); craftingView.trainersTabBtn:SetPoint("LEFT", craftingView.favTabBtn, "RIGHT", 6, 0)
     ns.UI:ApplyBackdrop(craftingView.trainersTabBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
     craftingView.trainersTabBtn.txt = craftingView.trainersTabBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); craftingView.trainersTabBtn.txt:SetPoint("CENTER"); craftingView.trainersTabBtn.txt:SetText("Trainers")
     craftingView.trainersTabBtn:SetScript("OnClick", function() craftInnerTab = "TRAINERS"; RefreshCraftingView() end)
 
-    craftingView.guideTabBtn = CreateFrame("Button", nil, cBanner, BackdropTemplateMixin and "BackdropTemplate")
-    craftingView.guideTabBtn:SetSize(54, 22); craftingView.guideTabBtn:SetPoint("RIGHT", craftingView.trainersTabBtn, "LEFT", -4, 0)
-    ns.UI:ApplyBackdrop(craftingView.guideTabBtn, ns.UI.COLORS.active, ns.UI.COLORS.gold, 8)
-    craftingView.guideTabBtn.txt = craftingView.guideTabBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); craftingView.guideTabBtn.txt:SetPoint("CENTER"); craftingView.guideTabBtn.txt:SetText("Guide")
-    craftingView.guideTabBtn:SetScript("OnClick", function() craftInnerTab = "GUIDE"; RefreshCraftingView() end)
+    -- Normal (non-secure) button using C_TradeSkillUI.OpenTradeSkill so JimJimMainFrame is NEVER combat-locked!
+    craftingView.openProfBtn = CreateFrame("Button", nil, craftingView, BackdropTemplateMixin and "BackdropTemplate")
+    craftingView.openProfBtn:SetSize(124, 24); craftingView.openProfBtn:SetPoint("TOPRIGHT", -12, -96)
+    ns.UI:ApplyBackdrop(craftingView.openProfBtn, { 0.14, 0.22, 0.32, 0.95 }, { 0.35, 0.60, 0.92, 0.95 }, 8)
+    craftingView.openProfBtn.txt = craftingView.openProfBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); craftingView.openProfBtn.txt:SetPoint("CENTER"); craftingView.openProfBtn.txt:SetText("Open Prof")
+    craftingView.openProfBtn:SetScript("OnClick", function(self)
+        if self._profName and ns.OpenProfessionWindow then
+            ns:OpenProfessionWindow(self._profName)
+        end
+    end)
+
+    craftingView.costBtn = CreateFrame("Button", nil, craftingView, BackdropTemplateMixin and "BackdropTemplate")
+    craftingView.costBtn:SetSize(140, 24); craftingView.costBtn:SetPoint("RIGHT", craftingView.openProfBtn, "LEFT", -6, 0)
+    ns.UI:ApplyBackdrop(craftingView.costBtn, { 0.26, 0.20, 0.08, 0.95 }, { 0.85, 0.68, 0.25, 0.95 }, 8)
+    local cst = craftingView.costBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); cst:SetPoint("CENTER"); cst:SetText("Legacy Point Shortcut")
+
+    local cBanner = CreateFrame("Frame", nil, craftingView, BackdropTemplateMixin and "BackdropTemplate")
+    cBanner:SetPoint("TOPLEFT", 12, -126); cBanner:SetSize(854, 74); ns.UI:ApplyBackdrop(cBanner, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
+    craftingView.banner = cBanner
+    craftingView.headerTitle = cBanner:CreateFontString(nil, "ARTWORK", "GameFontNormal"); craftingView.headerTitle:SetPoint("TOPLEFT", 12, -8); craftingView.headerTitle:SetWidth(700); craftingView.headerTitle:SetJustifyH("LEFT"); craftingView.headerTitle:SetWordWrap(false)
+    craftingView.stepTitle = cBanner:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); craftingView.stepTitle:SetPoint("TOPLEFT", craftingView.headerTitle, "BOTTOMLEFT", 0, -5); craftingView.stepTitle:SetWidth(700); craftingView.stepTitle:SetJustifyH("LEFT"); craftingView.stepTitle:SetWordWrap(false)
+    craftingView.matsText = cBanner:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); craftingView.matsText:SetPoint("TOPLEFT", craftingView.stepTitle, "BOTTOMLEFT", 0, -5); craftingView.matsText:SetWidth(700); craftingView.matsText:SetJustifyH("LEFT")
+
+    craftingView.shopBtn = CreateFrame("Button", nil, cBanner, BackdropTemplateMixin and "BackdropTemplate")
+    craftingView.shopBtn:SetSize(112, 24); craftingView.shopBtn:SetPoint("TOPRIGHT", -10, -10)
+    ns.UI:ApplyBackdrop(craftingView.shopBtn, { 0.16, 0.25, 0.14, 0.95 }, { 0.35, 0.65, 0.35, 0.95 }, 8)
+    local st = craftingView.shopBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); st:SetPoint("CENTER"); st:SetText("Shopping List")
 
     local cScroll = CreateFrame("ScrollFrame", nil, craftingView, "UIPanelScrollFrameTemplate")
-    cScroll:SetPoint("TOPLEFT", 12, -186); cScroll:SetPoint("BOTTOMRIGHT", -30, 12)
+    cScroll:SetPoint("TOPLEFT", 12, -206); cScroll:SetPoint("BOTTOMRIGHT", -30, 12)
     craftingView.guideScroll = cScroll
     craftingView.scrollChild = CreateFrame("Frame", nil, cScroll); craftingView.scrollChild:SetSize(830, 1); cScroll:SetScrollChild(craftingView.scrollChild)
 
+    -- Favorites Panel inside Crafting (full height below inner tab bar)
+    local favPanel = CreateFrame("Frame", nil, craftingView)
+    favPanel:SetPoint("TOPLEFT", 12, -126); favPanel:SetPoint("BOTTOMRIGHT", -12, 12); favPanel:Hide()
+    local favTop = CreateFrame("Frame", nil, favPanel, BackdropTemplateMixin and "BackdropTemplate")
+    favTop:SetPoint("TOPLEFT", 0, 0); favTop:SetPoint("TOPRIGHT", 0, 0); favTop:SetHeight(34)
+    ns.UI:ApplyBackdrop(favTop, { 0.08, 0.075, 0.06, 0.96 }, ns.UI.COLORS.borderSoft, 8)
+    local favNote = favTop:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    favNote:SetPoint("LEFT", 10, 0); favNote:SetText("Starred recipes from Crafting, Codex, and Gold are synced account-wide.")
+    favPanel.scopeBtn = CreateFrame("Button", nil, favTop, BackdropTemplateMixin and "BackdropTemplate")
+    favPanel.scopeBtn:SetSize(172, 22); favPanel.scopeBtn:SetPoint("RIGHT", -8, 0)
+    ns.UI:ApplyBackdrop(favPanel.scopeBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
+    favPanel.scopeBtn.txt = favPanel.scopeBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); favPanel.scopeBtn.txt:SetPoint("CENTER")
+    favPanel.scopeBtn:SetScript("OnClick", function() favShowAllProfs = not favShowAllProfs; RefreshCraftingView() end)
+    local fScroll = CreateFrame("ScrollFrame", nil, favPanel, "UIPanelScrollFrameTemplate")
+    fScroll:SetPoint("TOPLEFT", 0, -40); fScroll:SetPoint("BOTTOMRIGHT", -18, 0)
+    favPanel.scrollChild = CreateFrame("Frame", nil, fScroll); favPanel.scrollChild:SetSize(830, 1); fScroll:SetScrollChild(favPanel.scrollChild)
+    favPanel.emptyLbl = favPanel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    favPanel.emptyLbl:SetPoint("CENTER", fScroll, "CENTER", 0, 10); favPanel.emptyLbl:SetTextColor(0.75, 0.72, 0.65); favPanel.emptyLbl:Hide()
+    craftingView.favPanel = favPanel
+
     if ns.Trainers and ns.Trainers.CreatePanel then
         local tp = ns.Trainers:CreatePanel(craftingView)
-        tp:SetPoint("TOPLEFT", 12, -186)
+        tp:SetPoint("TOPLEFT", 12, -126)
         tp:SetPoint("BOTTOMRIGHT", -12, 12)
         craftingView.trainersPanel = tp
     end
@@ -1413,13 +1776,21 @@ local function BuildProfessionsTab(parent)
         gatheringView.profBtns[i] = card
     end
 
-    local gBanner = CreateFrame("Frame", nil, gatheringView, BackdropTemplateMixin and "BackdropTemplate")
-    gBanner:SetPoint("TOPLEFT", 12, -52); gBanner:SetSize(854, 76); ns.UI:ApplyBackdrop(gBanner, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
-    gatheringView.headerTitle = gBanner:CreateFontString(nil, "ARTWORK", "GameFontNormal"); gatheringView.headerTitle:SetPoint("TOPLEFT", 12, -10); gatheringView.headerTitle:SetWidth(612); gatheringView.headerTitle:SetJustifyH("LEFT"); gatheringView.headerTitle:SetWordWrap(false)
-    gatheringView.bannerText = gBanner:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); gatheringView.bannerText:SetPoint("TOPLEFT", gatheringView.headerTitle, "BOTTOMLEFT", 0, -6); gatheringView.bannerText:SetWidth(612); gatheringView.bannerText:SetJustifyH("LEFT")
+    -- Inner Tab Bar for Gathering: [Overview & Guide] [Trainers] ... [Open Map] [Start Farming]
+    gatheringView.guideTabBtn = CreateFrame("Button", nil, gatheringView, BackdropTemplateMixin and "BackdropTemplate")
+    gatheringView.guideTabBtn:SetSize(124, 24); gatheringView.guideTabBtn:SetPoint("TOPLEFT", 12, -50)
+    ns.UI:ApplyBackdrop(gatheringView.guideTabBtn, ns.UI.COLORS.active, ns.UI.COLORS.gold, 8)
+    gatheringView.guideTabBtn.txt = gatheringView.guideTabBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); gatheringView.guideTabBtn.txt:SetPoint("CENTER"); gatheringView.guideTabBtn.txt:SetText("Overview & Guide")
+    gatheringView.guideTabBtn:SetScript("OnClick", function() gatherInnerTab = "GUIDE"; RefreshGatheringView() end)
 
-    local farmBtn = CreateFrame("Button", nil, gBanner, BackdropTemplateMixin and "BackdropTemplate")
-    farmBtn:SetSize(112, 22); farmBtn:SetPoint("TOPRIGHT", -10, -10)
+    gatheringView.trainersTabBtn = CreateFrame("Button", nil, gatheringView, BackdropTemplateMixin and "BackdropTemplate")
+    gatheringView.trainersTabBtn:SetSize(96, 24); gatheringView.trainersTabBtn:SetPoint("LEFT", gatheringView.guideTabBtn, "RIGHT", 6, 0)
+    ns.UI:ApplyBackdrop(gatheringView.trainersTabBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
+    gatheringView.trainersTabBtn.txt = gatheringView.trainersTabBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); gatheringView.trainersTabBtn.txt:SetPoint("CENTER"); gatheringView.trainersTabBtn.txt:SetText("Trainers")
+    gatheringView.trainersTabBtn:SetScript("OnClick", function() gatherInnerTab = "TRAINERS"; RefreshGatheringView() end)
+
+    local farmBtn = CreateFrame("Button", nil, gatheringView, BackdropTemplateMixin and "BackdropTemplate")
+    farmBtn:SetSize(112, 24); farmBtn:SetPoint("TOPRIGHT", -12, -50)
     ns.UI:ApplyBackdrop(farmBtn, { 0.16, 0.25, 0.14, 0.95 }, { 0.35, 0.65, 0.35, 0.95 }, 8)
     farmBtn.txt = farmBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); farmBtn.txt:SetPoint("CENTER")
     farmBtn:SetScript("OnClick", function()
@@ -1462,31 +1833,89 @@ local function BuildProfessionsTab(parent)
         if targetID and WorldMapFrame and WorldMapFrame.SetMapID then pcall(WorldMapFrame.SetMapID, WorldMapFrame, targetID) end
     end
 
-    local mapBtn = CreateFrame("Button", nil, gBanner, BackdropTemplateMixin and "BackdropTemplate")
-    mapBtn:SetSize(86, 22); mapBtn:SetPoint("RIGHT", farmBtn, "LEFT", -6, 0); ns.UI:ApplyBackdrop(mapBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
+    local mapBtn = CreateFrame("Button", nil, gatheringView, BackdropTemplateMixin and "BackdropTemplate")
+    mapBtn:SetSize(88, 24); mapBtn:SetPoint("RIGHT", farmBtn, "LEFT", -6, 0); ns.UI:ApplyBackdrop(mapBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
     local mbt = mapBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); mbt:SetPoint("CENTER"); mbt:SetText("Open Map")
     mapBtn:SetScript("OnClick", function() OpenFirstMatchingZoneMap(gatheringView._displayStepZones or gatheringView.bannerText:GetText() or "") end)
 
-    gatheringView.trainersTabBtn = CreateFrame("Button", nil, gBanner, BackdropTemplateMixin and "BackdropTemplate")
-    gatheringView.trainersTabBtn:SetSize(100, 22); gatheringView.trainersTabBtn:SetPoint("TOPRIGHT", farmBtn, "BOTTOMRIGHT", 0, -6)
-    ns.UI:ApplyBackdrop(gatheringView.trainersTabBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
-    gatheringView.trainersTabBtn.txt = gatheringView.trainersTabBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); gatheringView.trainersTabBtn.txt:SetPoint("CENTER"); gatheringView.trainersTabBtn.txt:SetText("Trainers")
-    gatheringView.trainersTabBtn:SetScript("OnClick", function() gatherInnerTab = "TRAINERS"; RefreshGatheringView() end)
+    local gBanner = CreateFrame("Frame", nil, gatheringView, BackdropTemplateMixin and "BackdropTemplate")
+    gBanner:SetPoint("TOPLEFT", 12, -80); gBanner:SetSize(854, 72); ns.UI:ApplyBackdrop(gBanner, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
+    gatheringView.banner = gBanner
+    gatheringView.headerTitle = gBanner:CreateFontString(nil, "ARTWORK", "GameFontNormal"); gatheringView.headerTitle:SetPoint("TOPLEFT", 12, -8); gatheringView.headerTitle:SetWidth(675); gatheringView.headerTitle:SetJustifyH("LEFT"); gatheringView.headerTitle:SetWordWrap(false)
+    gatheringView.bannerText = gBanner:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); gatheringView.bannerText:SetPoint("TOPLEFT", gatheringView.headerTitle, "BOTTOMLEFT", 0, -5); gatheringView.bannerText:SetWidth(675); gatheringView.bannerText:SetJustifyH("LEFT")
 
-    gatheringView.guideTabBtn = CreateFrame("Button", nil, gBanner, BackdropTemplateMixin and "BackdropTemplate")
-    gatheringView.guideTabBtn:SetSize(98, 22); gatheringView.guideTabBtn:SetPoint("RIGHT", gatheringView.trainersTabBtn, "LEFT", -6, 0)
-    ns.UI:ApplyBackdrop(gatheringView.guideTabBtn, ns.UI.COLORS.active, ns.UI.COLORS.gold, 8)
-    gatheringView.guideTabBtn.txt = gatheringView.guideTabBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); gatheringView.guideTabBtn.txt:SetPoint("CENTER"); gatheringView.guideTabBtn.txt:SetText("Leveling Guide")
-    gatheringView.guideTabBtn:SetScript("OnClick", function() gatherInnerTab = "GUIDE"; RefreshGatheringView() end)
+    -- Required bag tool indicator (Mining Pick, Skinning Knife, Fishing Pole)
+    local toolFrame = CreateFrame("Frame", nil, gBanner)
+    toolFrame:SetSize(150, 34); toolFrame:SetPoint("TOPRIGHT", -12, -10)
+    toolFrame:EnableMouse(true)
+    toolFrame.iconHolder = ns.UI:CreateFramedIcon(toolFrame, 28)
+    toolFrame.iconHolder:SetPoint("RIGHT", 0, 0)
+    toolFrame.lbl = toolFrame:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    toolFrame.lbl:SetPoint("RIGHT", toolFrame.iconHolder, "LEFT", -6, 0)
+    toolFrame:SetScript("OnEnter", function(self)
+        if not self._toolInfo then return end
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetText(self._toolInfo.name or "Tool", 1, 0.85, 0.35)
+        GameTooltip:AddLine(self._hasTool and "Found in your bags / equipped." or "Missing! Buy from any Trade Goods or Profession Supply vendor near your trainer.", self._hasTool and 0.3 or 1.0, self._hasTool and 0.9 or 0.35, 0.35, true)
+        if self._toolInfo.tip then GameTooltip:AddLine(self._toolInfo.tip, 0.8, 0.8, 0.8, true) end
+        GameTooltip:Show()
+    end)
+    toolFrame:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    gatheringView.toolFrame = toolFrame
+
+    -- "What you can gather" color-coded node icon grid
+    local nodesCard = CreateFrame("Frame", nil, gatheringView, BackdropTemplateMixin and "BackdropTemplate")
+    nodesCard:SetPoint("TOPLEFT", 12, -156); nodesCard:SetSize(854, 86)
+    ns.UI:ApplyBackdrop(nodesCard, { 0.08, 0.075, 0.06, 0.95 }, ns.UI.COLORS.borderSoft, 8)
+    local nTitle = nodesCard:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    nTitle:SetPoint("TOPLEFT", 12, -6); nTitle:SetText("What you can gather")
+    local nLegend = nodesCard:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    nLegend:SetPoint("TOPRIGHT", -12, -7)
+    nLegend:SetText("Skill color: |cffff4a44Red (locked)|r  |cffff852eOrange|r  |cffffe040Yellow|r  |cff4cd95cGreen|r  |cff8c8c8cGrey|r")
+
+    local nodeButtons = {}
+    for idx = 1, 28 do
+        local nb = CreateFrame("Button", nil, nodesCard)
+        nb:SetSize(48, 42)
+        nb.iconHolder = ns.UI:CreateFramedIcon(nb, 28)
+        nb.iconHolder:SetPoint("TOP", 0, 0)
+        nb.reqTxt = nb:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        nb.reqTxt:SetPoint("TOP", nb.iconHolder, "BOTTOM", 0, -2)
+        nb:SetScript("OnEnter", function(self)
+            local nd = self._node
+            if not nd then return end
+            local sk = self._curSkill or 0
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText(nd.name, 1, 0.85, 0.35)
+            if sk < nd.req then
+                GameTooltip:AddLine(string.format("Requires Skill %d (need %d more)", nd.req, nd.req - sk), 1, 0.35, 0.35)
+            else
+                GameTooltip:AddLine(string.format("Can gather now! (Req %d)", nd.req), 0.3, 0.9, 0.4)
+            end
+            GameTooltip:AddLine(string.format("Skill-up: |cffff852e%d|r / |cffffe040%d|r / |cff4cd95c%d|r / |cff8c8c8c%d|r", nd.req, nd.yellow, nd.green, nd.gray), 0.85, 0.85, 0.85)
+            if nd.zones then GameTooltip:AddLine("Zones: " .. nd.zones, 0.75, 0.85, 1.0, true) end
+            local have = SafeGetItemCount(nd.id)
+            local ah = ns.GetMarketPrice and ns:GetMarketPrice(nd.id) or 0
+            if have > 0 or ah > 0 then
+                GameTooltip:AddLine(string.format("In bags/bank: %d   •   AH: %s", have, ah > 0 and ns:FormatMoney(ah) or "--"), 0.85, 0.85, 0.85)
+            end
+            GameTooltip:Show()
+        end)
+        nb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        nb:Hide()
+        nodeButtons[idx] = nb
+    end
+    gatheringView.nodesCard = nodesCard
+    gatheringView.nodeButtons = nodeButtons
 
     local gScroll = CreateFrame("ScrollFrame", nil, gatheringView, "UIPanelScrollFrameTemplate")
-    gScroll:SetPoint("TOPLEFT", 12, -136); gScroll:SetPoint("BOTTOMRIGHT", -30, 12)
+    gScroll:SetPoint("TOPLEFT", 12, -248); gScroll:SetPoint("BOTTOMRIGHT", -30, 12)
     gatheringView.guideScroll = gScroll
     gatheringView.scrollChild = CreateFrame("Frame", nil, gScroll); gatheringView.scrollChild:SetSize(830, 1); gScroll:SetScrollChild(gatheringView.scrollChild)
 
     if ns.Trainers and ns.Trainers.CreatePanel then
         local gtp = ns.Trainers:CreatePanel(gatheringView)
-        gtp:SetPoint("TOPLEFT", 12, -136)
+        gtp:SetPoint("TOPLEFT", 12, -80)
         gtp:SetPoint("BOTTOMRIGHT", -12, 12)
         gatheringView.trainersPanel = gtp
     end

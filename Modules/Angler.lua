@@ -814,6 +814,10 @@ local function CreateFishingWidget()
     local closeBtn = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     closeBtn:SetPoint("TOPRIGHT", -2, -2)
     closeBtn:SetScript("OnClick", function()
+        if InCombatLockdown and InCombatLockdown() then
+            ns:Print("Cannot close the Fishing Bar during combat.")
+            return
+        end
         StopKeyCapture()
         f:Hide()
         RestoreSplashAudio()

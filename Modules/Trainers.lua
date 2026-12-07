@@ -700,6 +700,53 @@ local function GetTrainerProximity(trainer, curZone, curCont)
     return 0, nil
 end
 
+-- Per-profession 4-Rank summary metadata for the top Rank Cards strip
+local DEFAULT_RANKS = {
+    { name = "Apprentice", cap = 75,  reqSkill = 0,   reqLevel = 5,  how = "At a trainer: 10c" },
+    { name = "Journeyman", cap = 150, reqSkill = 50,  reqLevel = 10, how = "At a trainer: 5s" },
+    { name = "Expert",     cap = 225, reqSkill = 125, reqLevel = 20, how = "At a trainer: 50s" },
+    { name = "Artisan",    cap = 300, reqSkill = 200, reqLevel = 35, how = "At a trainer: 5g" },
+}
+
+local SPECIAL_RANKS = {
+    ["Cooking"] = {
+        { name = "Apprentice", cap = 75,  reqSkill = 0,   reqLevel = 1,  how = "At a trainer: 1s" },
+        { name = "Journeyman", cap = 150, reqSkill = 50,  reqLevel = 1,  how = "At a trainer: 5s" },
+        { name = "Expert",     cap = 225, reqSkill = 125, reqLevel = 20, how = "Expert Cookbook (1g)" },
+        { name = "Artisan",    cap = 300, reqSkill = 225, reqLevel = 35, how = "Quest: Clamlette Surprise" },
+    },
+    ["First Aid"] = {
+        { name = "Apprentice", cap = 75,  reqSkill = 0,   reqLevel = 1,  how = "At a trainer: 1s" },
+        { name = "Journeyman", cap = 150, reqSkill = 50,  reqLevel = 1,  how = "At a trainer: 5s" },
+        { name = "Expert",     cap = 225, reqSkill = 125, reqLevel = 20, how = "Book: Under Wraps (1g)" },
+        { name = "Artisan",    cap = 300, reqSkill = 225, reqLevel = 35, how = "Quest: Triage" },
+    },
+    ["Fishing"] = {
+        { name = "Apprentice", cap = 75,  reqSkill = 0,   reqLevel = 1,  how = "At a trainer: 1s" },
+        { name = "Journeyman", cap = 150, reqSkill = 50,  reqLevel = 1,  how = "At a trainer: 5s" },
+        { name = "Expert",     cap = 225, reqSkill = 125, reqLevel = 20, how = "Book: The Bass & You (1g)" },
+        { name = "Artisan",    cap = 300, reqSkill = 225, reqLevel = 35, how = "Quest: Nat Pagle" },
+    },
+    ["Mining"] = {
+        { name = "Apprentice", cap = 75,  reqSkill = 0,   reqLevel = 1,  how = "At any city trainer: 10c" },
+        { name = "Journeyman", cap = 150, reqSkill = 50,  reqLevel = 1,  how = "At any city trainer: 5s" },
+        { name = "Expert",     cap = 225, reqSkill = 125, reqLevel = 10, how = "At any city trainer: 50s" },
+        { name = "Artisan",    cap = 300, reqSkill = 200, reqLevel = 25, how = "At any city trainer: 5g" },
+    },
+    ["Herbalism"] = {
+        { name = "Apprentice", cap = 75,  reqSkill = 0,   reqLevel = 1,  how = "At any city trainer: 10c" },
+        { name = "Journeyman", cap = 150, reqSkill = 50,  reqLevel = 1,  how = "At any city trainer: 5s" },
+        { name = "Expert",     cap = 225, reqSkill = 125, reqLevel = 10, how = "At any city trainer: 50s" },
+        { name = "Artisan",    cap = 300, reqSkill = 200, reqLevel = 25, how = "At any city trainer: 5g" },
+    },
+    ["Skinning"] = {
+        { name = "Apprentice", cap = 75,  reqSkill = 0,   reqLevel = 1,  how = "At any city trainer: 10c" },
+        { name = "Journeyman", cap = 150, reqSkill = 50,  reqLevel = 1,  how = "At any city trainer: 5s" },
+        { name = "Expert",     cap = 225, reqSkill = 125, reqLevel = 10, how = "At any city trainer: 50s" },
+        { name = "Artisan",    cap = 300, reqSkill = 200, reqLevel = 25, how = "At any city trainer: 5g" },
+    },
+}
+
 -- =========================
 -- REUSABLE TRAINERS PANEL BUILDER
 -- =========================
@@ -711,21 +758,42 @@ function Trainers:CreatePanel(parent)
     local rowPool = {}
     local hdrPool = {}
 
-    -- Top info + Nearby Only toggle strip
+    -- 4-Card Ranks Strip at the top (Apprentice | Journeyman | Expert | Artisan)
+    local rankCards = {}
+    for i = 1, 4 do
+        local rc = CreateFrame("Frame", nil, panel, BackdropTemplateMixin and "BackdropTemplate")
+        rc:SetSize(208, 66)
+        rc:SetPoint("TOPLEFT", (i - 1) * 215, 0)
+        ns.UI:ApplyBackdrop(rc, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
+        rc.title = rc:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+        rc.title:SetPoint("TOPLEFT", 10, -7)
+        rc.badge = rc:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+        rc.badge:SetPoint("TOPRIGHT", -8, -8)
+        rc.cap = rc:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        rc.cap:SetPoint("TOPLEFT", rc.title, "BOTTOMLEFT", 0, -2)
+        rc.req = rc:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+        rc.req:SetPoint("TOPLEFT", rc.cap, "BOTTOMLEFT", 0, -2)
+        rc.how = rc:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        rc.how:SetPoint("TOPLEFT", rc.req, "BOTTOMLEFT", 0, -2)
+        rc.how:SetTextColor(0.86, 0.80, 0.65)
+        rankCards[i] = rc
+    end
+
+    -- Station Tip + Nearby Only toggle strip
     local topBar = CreateFrame("Frame", nil, panel, BackdropTemplateMixin and "BackdropTemplate")
-    topBar:SetPoint("TOPLEFT", 0, 0)
-    topBar:SetPoint("TOPRIGHT", 0, 0)
-    topBar:SetHeight(42)
+    topBar:SetPoint("TOPLEFT", 0, -72)
+    topBar:SetPoint("TOPRIGHT", 0, -72)
+    topBar:SetHeight(38)
     ns.UI:ApplyBackdrop(topBar, { 0.08, 0.075, 0.06, 0.96 }, ns.UI.COLORS.borderSoft, 8)
 
-    panel.tipText = topBar:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    panel.tipText:SetPoint("TOPLEFT", 10, -7)
+    panel.tipText = topBar:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    panel.tipText:SetPoint("TOPLEFT", 10, -6)
     panel.tipText:SetPoint("RIGHT", -124, 0)
     panel.tipText:SetJustifyH("LEFT")
     panel.tipText:SetTextColor(0.86, 0.80, 0.65)
 
     local nearbyBtn = CreateFrame("Button", nil, topBar, BackdropTemplateMixin and "BackdropTemplate")
-    nearbyBtn:SetSize(108, 24)
+    nearbyBtn:SetSize(108, 22)
     nearbyBtn:SetPoint("RIGHT", -10, 0)
     ns.UI:ApplyBackdrop(nearbyBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
     nearbyBtn.txt = nearbyBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
@@ -734,13 +802,17 @@ function Trainers:CreatePanel(parent)
     nearbyBtn:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:SetText("Filter Nearby Trainers", 1, 0.85, 0.35)
-        GameTooltip:AddLine("Show only trainers in your current zone or on your current continent.", 0.85, 0.85, 0.85, true)
+        GameTooltip:AddLine("Show only trainers in this city or on your current continent.", 0.85, 0.85, 0.85, true)
         GameTooltip:Show()
     end)
     nearbyBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
+    local legendText = panel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    legendText:SetPoint("TOPLEFT", topBar, "BOTTOMLEFT", 4, -5)
+    legendText:SetText("Trainers of your faction   |cff777777•   The four badges show which skill caps a trainer teaches: 75, 150, 225, 300.|r")
+
     local scroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", 0, -48)
+    scroll:SetPoint("TOPLEFT", 0, -130)
     scroll:SetPoint("BOTTOMRIGHT", -18, 0)
     local child = CreateFrame("Frame", nil, scroll)
     child:SetSize(830, 1)
@@ -765,56 +837,67 @@ function Trainers:CreatePanel(parent)
     local function GetHeader(idx)
         local h = hdrPool[idx]
         if not h then
-            h = CreateFrame("Frame", nil, child, BackdropTemplateMixin and "BackdropTemplate")
-            h:SetHeight(34)
+            h = CreateFrame("Frame", nil, child)
+            h:SetHeight(22)
             h:SetPoint("LEFT", 0, 0)
             h:SetPoint("RIGHT", 0, 0)
-            h.title = h:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-            h.title:SetPoint("TOPLEFT", 10, -5)
-            h.badge = h:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-            h.badge:SetPoint("TOPRIGHT", -10, -6)
-            h.sub = h:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-            h.sub:SetPoint("BOTTOMLEFT", 10, 4)
-            h.sub:SetPoint("RIGHT", -10, 0)
-            h.sub:SetJustifyH("LEFT")
-            h.sub:SetWordWrap(false)
+            h.title = h:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+            h.title:SetPoint("LEFT", 4, 0)
+            h.title:SetTextColor(0.92, 0.78, 0.42)
+            h.line = h:CreateTexture(nil, "ARTWORK")
+            h.line:SetPoint("BOTTOMLEFT", 0, 0)
+            h.line:SetPoint("BOTTOMRIGHT", 0, 0)
+            h.line:SetHeight(1)
+            h.line:SetColorTexture(0.38, 0.31, 0.18, 0.55)
             hdrPool[idx] = h
         end
         return h
     end
 
+    local PILL_CAPS = { 75, 150, 225, 300 }
+
     local function GetRow(idx)
         local r = rowPool[idx]
         if not r then
             r = CreateFrame("Frame", nil, child, BackdropTemplateMixin and "BackdropTemplate")
-            r:SetHeight(42)
+            r:SetHeight(38)
             r:SetPoint("LEFT", 0, 0)
             r:SetPoint("RIGHT", 0, 0)
             ns.UI:ApplyBackdrop(r, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
 
             r.nameTxt = r:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-            r.nameTxt:SetPoint("TOPLEFT", 10, -6)
-            r.nameTxt:SetPoint("RIGHT", -112, 0)
+            r.nameTxt:SetPoint("TOPLEFT", 10, -5)
+            r.nameTxt:SetWidth(270)
             r.nameTxt:SetJustifyH("LEFT")
             r.nameTxt:SetWordWrap(false)
 
             r.locTxt = r:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-            r.locTxt:SetPoint("BOTTOMLEFT", 10, 6)
-            r.locTxt:SetPoint("RIGHT", -112, 0)
+            r.locTxt:SetPoint("BOTTOMLEFT", 10, 5)
+            r.locTxt:SetWidth(580)
             r.locTxt:SetJustifyH("LEFT")
             r.locTxt:SetWordWrap(false)
 
+            r.proxTxt = r:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+            r.proxTxt:SetPoint("LEFT", r.nameTxt, "RIGHT", 8, 0)
+            r.proxTxt:SetWidth(290)
+            r.proxTxt:SetJustifyH("LEFT")
+            r.proxTxt:SetWordWrap(false)
+
+            -- Compact Map Icon button on far right
             r.mapBtn = CreateFrame("Button", nil, r, BackdropTemplateMixin and "BackdropTemplate")
-            r.mapBtn:SetSize(94, 24)
+            r.mapBtn:SetSize(28, 24)
             r.mapBtn:SetPoint("RIGHT", -8, 0)
-            ns.UI:ApplyBackdrop(r.mapBtn, { 0.14, 0.22, 0.32, 0.95 }, { 0.35, 0.60, 0.92, 0.95 }, 6)
-            r.mapBtn.txt = r.mapBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-            r.mapBtn.txt:SetPoint("CENTER")
-            r.mapBtn.txt:SetText("Show on Map")
+            ns.UI:ApplyBackdrop(r.mapBtn, { 0.18, 0.15, 0.10, 0.95 }, ns.UI.COLORS.borderSoft, 6)
+            r.mapBtn.icon = r.mapBtn:CreateTexture(nil, "ARTWORK")
+            r.mapBtn.icon:SetSize(16, 16)
+            r.mapBtn.icon:SetPoint("CENTER")
+            r.mapBtn.icon:SetTexture("Interface\\Icons\\INV_Misc_Map_01")
+            r.mapBtn.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
             r.mapBtn:SetScript("OnClick", function(self)
                 if self._entry then Trainers:ShowOnMap(self._entry) end
             end)
             r.mapBtn:SetScript("OnEnter", function(self)
+                ns.UI:SetBackdropColors(self, ns.UI.COLORS.active, ns.UI.COLORS.gold)
                 if not self._entry then return end
                 local e = self._entry
                 GameTooltip:SetOwner(self, "ANCHOR_LEFT")
@@ -825,11 +908,47 @@ function Trainers:CreatePanel(parent)
                 GameTooltip:AddLine("Click to open World Map & drop a pin (TomTom optional).", 0.6, 0.6, 0.6, true)
                 GameTooltip:Show()
             end)
-            r.mapBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            r.mapBtn:SetScript("OnLeave", function(self)
+                ns.UI:SetBackdropColors(self, { 0.18, 0.15, 0.10, 0.95 }, ns.UI.COLORS.borderSoft)
+                GameTooltip:Hide()
+            end)
+
+            -- 4 Visual Rank Pills [75] [150] [225] [300] to the left of the Map button
+            r.pills = {}
+            local rightAnchor = r.mapBtn
+            for pIdx = 4, 1, -1 do
+                local pill = CreateFrame("Frame", nil, r, BackdropTemplateMixin and "BackdropTemplate")
+                pill:SetSize(36, 18)
+                pill:SetPoint("RIGHT", rightAnchor, "LEFT", pIdx == 4 and -12 or -4, 0)
+                ns.UI:ApplyBackdrop(pill, { 0.08, 0.08, 0.09, 0.85 }, { 0.24, 0.22, 0.20, 0.7 }, 4)
+                pill.txt = pill:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+                pill.txt:SetPoint("CENTER")
+                pill.txt:SetText(tostring(PILL_CAPS[pIdx]))
+                r.pills[pIdx] = pill
+                rightAnchor = pill
+            end
 
             rowPool[idx] = r
         end
         return r
+    end
+
+    local function SetRowPills(row, mask)
+        for pIdx = 1, 4 do
+            local pill = row.pills[pIdx]
+            if not mask then
+                pill:Hide()
+            else
+                pill:Show()
+                if mask[pIdx] then
+                    ns.UI:SetBackdropColors(pill, { 0.46, 0.34, 0.11, 0.96 }, ns.UI.COLORS.gold)
+                    pill.txt:SetTextColor(1.0, 0.92, 0.68)
+                else
+                    ns.UI:SetBackdropColors(pill, { 0.08, 0.08, 0.09, 0.82 }, { 0.24, 0.22, 0.20, 0.65 })
+                    pill.txt:SetTextColor(0.42, 0.42, 0.44)
+                end
+            end
+        end
     end
 
     function panel:Render(profName, skill, maxSkill, knows)
@@ -851,13 +970,49 @@ function Trainers:CreatePanel(parent)
             return
         end
 
+        -- Update the 4 Rank Cards
+        local ranks = SPECIAL_RANKS[profName] or DEFAULT_RANKS
+        local nextRankIdx = nil
+        if not self._lastKnows or self._lastMax == 0 then
+            nextRankIdx = 1
+        elseif self._lastMax < 300 then
+            for i, rk in ipairs(ranks) do
+                if rk.cap > self._lastMax then nextRankIdx = i; break end
+            end
+        end
+        for i = 1, 4 do
+            local rc = rankCards[i]
+            local rk = ranks[i]
+            local isLearned = self._lastKnows and self._lastMax >= rk.cap
+            local isNext = (i == nextRankIdx)
+            local isReady = isNext and (self._lastSkill >= rk.reqSkill)
+
+            if isReady then
+                ns.UI:SetBackdropColors(rc, { 0.24, 0.18, 0.07, 0.96 }, ns.UI.COLORS.gold)
+                rc.badge:SetText("|cffe6c052READY|r")
+            elseif isNext then
+                ns.UI:SetBackdropColors(rc, { 0.16, 0.13, 0.08, 0.95 }, ns.UI.COLORS.gold)
+                rc.badge:SetText("|cff66ccffNEXT|r")
+            elseif isLearned then
+                ns.UI:SetBackdropColors(rc, { 0.09, 0.15, 0.10, 0.94 }, { 0.28, 0.55, 0.32, 0.9 })
+                rc.badge:SetText("|cff44dd66LEARNED|r")
+            else
+                ns.UI:SetBackdropColors(rc, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft)
+                rc.badge:SetText("")
+            end
+            rc.title:SetText(rk.name)
+            rc.cap:SetText("Skill up to " .. rk.cap)
+            rc.req:SetText((rk.reqSkill > 0 and ("needs skill " .. rk.reqSkill) or "no skill needed") .. "  •  level " .. rk.reqLevel)
+            rc.how:SetText(rk.how)
+        end
+
         panel.tipText:SetText(data.stationTip or STANDARD_STATION_TIP)
         local curZone, curCont = GetPlayerLocationInfo()
         local y = 0
         local hdrIdx, rowIdx = 0, 0
         local totalShownRows = 0
 
-        local function AddTrainerBlock(titleText, subText, badgeText, isHighlighted, isLearned, entries, rankLabel)
+        local function AddTrainerGroup(groupTitle, entries, pillMask, rankLabel)
             local filtered = {}
             for _, t in ipairs(entries or {}) do
                 if IsTrainerForPlayerFaction(t) then
@@ -879,18 +1034,9 @@ function Trainers:CreatePanel(parent)
             h:ClearAllPoints()
             h:SetPoint("TOPLEFT", 0, -y)
             h:SetPoint("RIGHT", 0, 0)
-            if isHighlighted then
-                ns.UI:ApplyBackdrop(h, { 0.24, 0.18, 0.08, 0.96 }, ns.UI.COLORS.gold, 6)
-            elseif isLearned then
-                ns.UI:ApplyBackdrop(h, { 0.10, 0.16, 0.11, 0.95 }, { 0.28, 0.55, 0.32, 0.9 }, 6)
-            else
-                ns.UI:ApplyBackdrop(h, { 0.10, 0.09, 0.08, 0.95 }, ns.UI.COLORS.borderSoft, 6)
-            end
-            h.title:SetText(titleText)
-            h.badge:SetText(badgeText or "")
-            h.sub:SetText(subText or "")
+            h.title:SetText(groupTitle)
             h:Show()
-            y = y + 38
+            y = y + 26
 
             for _, item in ipairs(filtered) do
                 local t = item.entry
@@ -901,83 +1047,60 @@ function Trainers:CreatePanel(parent)
                 r:SetPoint("TOPLEFT", 0, -y)
                 r:SetPoint("RIGHT", 0, 0)
 
-                local facTag = ""
-                if t.faction == "Neutral" then
-                    facTag = "  |cffe6c052[Neutral]|r"
-                end
-                local proxStr = item.proxTag and ("  " .. item.proxTag) or ""
-                r.nameTxt:SetText(t.name .. facTag .. proxStr)
+                local facTag = (t.faction == "Neutral") and "  |cffe6c052[Neutral]|r" or ""
+                r.nameTxt:SetText(t.name .. facTag)
+                r.proxTxt:SetText(item.proxTag or "")
 
                 local coordStr = (t.x and t.y) and string.format(" (%.1f, %.1f)", t.x, t.y) or ""
                 local subStr = (t.subzone and t.subzone ~= "") and (" - " .. t.subzone) or ""
                 local noteStr = (t.note and t.note ~= "") and ("  |cff88bbff• " .. t.note .. "|r") or ""
-                r.locTxt:SetText("|cffdddddd" .. (t.zone or "") .. "|r" .. subStr .. coordStr .. noteStr)
+                r.locTxt:SetText("|cffcccccc" .. (t.zone or "") .. "|r" .. subStr .. coordStr .. noteStr)
+
+                -- Determine trainer's specific pill mask (e.g., Starter/Journeyman miners teach up to 150)
+                local rowMask = pillMask
+                if pillMask and t.note and string.lower(t.note):find("starter", 1, true) then
+                    rowMask = { true, true, false, false }
+                end
+                SetRowPills(r, rowMask)
 
                 r.mapBtn._entry = {
                     name = t.name, zone = t.zone, subzone = t.subzone,
                     mapID = t.mapID, x = t.x, y = t.y, note = t.note, rank = rankLabel,
                 }
                 r:Show()
-                y = y + 46
+                y = y + 42
             end
             y = y + 8
         end
 
-        -- Find which tier is the player's NEXT needed tier
-        local nextTierIdx = nil
-        if not self._lastKnows or self._lastMax == 0 then
-            nextTierIdx = 1
-        elseif self._lastMax < 300 then
-            for i, tier in ipairs(data.tiers) do
-                if tier.cap > self._lastMax then
-                    nextTierIdx = i
-                    break
-                end
-            end
-        end
-
-        for i, tier in ipairs(data.tiers) do
-            local isLearned = self._lastKnows and self._lastMax >= tier.cap
-            local isNext = (i == nextTierIdx)
-            local canLearnNow = isNext and (self._lastSkill >= tier.reqSkill)
-
-            local badge
-            if isLearned then
-                badge = "|cff44dd66[LEARNED]|r"
-            elseif canLearnNow then
-                badge = "|cffe6c052[READY TO LEARN]|r"
-            elseif isNext then
-                badge = string.format("|cff66ccff[NEXT AT %d]|r", tier.reqSkill)
+        -- Render trainer tiers from HIGHEST cap down to LOWEST (Artisan 300 -> Expert 225 -> Journeyman 150 -> Apprentice 75)
+        for i = #data.tiers, 1, -1 do
+            local tier = data.tiers[i]
+            local titleStr, mask
+            if tier.rank:find("Book", 1, true) then
+                titleStr = "Expert Rank Unlock Book (225)"
+                mask = { false, false, true, false }
+            elseif tier.rank:find("Quest", 1, true) then
+                titleStr = "Artisan Rank Unlock Quest (300)"
+                mask = { false, false, false, true }
+            elseif tier.cap >= 300 then
+                titleStr = "Teach up to Artisan (300)"
+                mask = { true, true, true, true }
+            elseif tier.cap >= 225 then
+                titleStr = "Teach up to Expert (225)"
+                mask = { true, true, true, false }
+            elseif tier.cap >= 150 then
+                titleStr = "Teach up to Journeyman (150)"
+                mask = { true, true, false, false }
             else
-                badge = "|cff888888[UPCOMING]|r"
+                titleStr = "Apprentice only (75)"
+                mask = { true, false, false, false }
             end
-
-            local reqLine = string.format("Cap: %d  •  Req Skill: %d  •  Req Level: %d  •  Cost: %s", tier.cap, tier.reqSkill, tier.reqLevel, tier.cost)
-            if tier.note and tier.note ~= "" then
-                reqLine = reqLine .. "  •  " .. tier.note
-            end
-
-            AddTrainerBlock(
-                string.format("%s (%s)", tier.rank, tier.cap <= 75 and "1-75" or ("up to " .. tier.cap)),
-                reqLine,
-                badge,
-                canLearnNow or isNext,
-                isLearned,
-                tier.trainers,
-                profName .. " " .. tier.rank
-            )
+            AddTrainerGroup(titleStr, tier.trainers, mask, profName .. " " .. tier.rank)
         end
 
         if data.vendors and #data.vendors > 0 then
-            AddTrainerBlock(
-                "Key Leveling Vendors & Quest Unlocks",
-                "Helpful recipe vendors and unlock NPCs along the 1-300 path",
-                "|cff88bbff[OPTIONAL / RECIPES]|r",
-                false,
-                false,
-                data.vendors,
-                profName .. " Vendor"
-            )
+            AddTrainerGroup("Key Leveling Vendors & Quest Unlocks", data.vendors, nil, profName .. " Vendor")
         end
 
         if totalShownRows == 0 and nearbyOnly then

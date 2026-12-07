@@ -110,15 +110,28 @@ function ns:RequestItemData(itemID)
     end
 end
 
+local PROF_SKILL_LINE_IDS = {
+    ["Alchemy"]        = 171,
+    ["Blacksmithing"]  = 164,
+    ["Enchanting"]     = 333,
+    ["Engineering"]    = 202,
+    ["Leatherworking"] = 165,
+    ["Tailoring"]      = 197,
+    ["Cooking"]        = 185,
+    ["First Aid"]      = 129,
+    ["Mining"]         = 186,
+    ["Smelting"]       = 186,
+}
+
 function ns:GetMyProfessions()
     local map = {}
     if GetProfessions and GetProfessionInfo then
         local p1, p2, arch, fish, cook, fa = GetProfessions()
         for _, idx in ipairs({ p1, p2, arch, fish, cook, fa }) do
             if idx then
-                local name, icon, skill, maxSkill = GetProfessionInfo(idx)
+                local name, icon, skill, maxSkill, _, _, skillLine = GetProfessionInfo(idx)
                 if name then
-                    map[name] = { skill = skill or 0, max = maxSkill or 0, icon = icon, index = idx }
+                    map[name] = { skill = skill or 0, max = maxSkill or 0, icon = icon, index = idx, skillLine = skillLine or PROF_SKILL_LINE_IDS[name] }
                 end
             end
         end
@@ -126,11 +139,91 @@ function ns:GetMyProfessions()
         for i = 1, GetNumSkillLines() do
             local name, isHeader, _, skillRank, _, _, skillMaxRank = GetSkillLineInfo(i)
             if name and not isHeader and skillMaxRank and skillMaxRank > 0 then
-                map[name] = { skill = skillRank or 0, max = skillMaxRank or 0, icon = ns.UI and ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[name] }
+                map[name] = { skill = skillRank or 0, max = skillMaxRank or 0, icon = ns.UI and ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[name], skillLine = PROF_SKILL_LINE_IDS[name] }
             end
         end
     end
     return map
+end
+
+function ns:OpenProfessionWindow(profName, recipeID)
+    if recipeID and C_TradeSkillUI and C_TradeSkillUI.OpenRecipe then
+        local ok = pcall(C_TradeSkillUI.OpenRecipe, recipeID)
+        if ok then return true end
+    end
+    local profs = ns:GetMyProfessions()
+    local info = profName and profs[profName]
+    local skillLineID = (info and info.skillLine) or (profName and PROF_SKILL_LINE_IDS[profName])
+    if skillLineID and C_TradeSkillUI and C_TradeSkillUI.OpenTradeSkill then
+        local ok, opened = pcall(C_TradeSkillUI.OpenTradeSkill, skillLineID)
+        if ok and opened ~= false then return true end
+    end
+    if ToggleProfessionsBook then
+        pcall(ToggleProfessionsBook)
+        return true
+    elseif ToggleSpellBook and BOOKTYPE_PROFESSION then
+        pcall(ToggleSpellBook, BOOKTYPE_PROFESSION)
+        return true
+    end
+    return false
+end
+
+-- =========================
+-- SHARED FAVORITE RECIPES / CRAFTS
+-- =========================
+local function MakeFavKey(prof, name)
+    return string.lower(tostring(prof or "Any")) .. "::" .. string.lower(tostring(name or ""))
+end
+
+function ns:IsFavoriteRecipe(prof, name)
+    if not JimJimDB or not JimJimDB.favoriteRecipes or not name then return false end
+    return JimJimDB.favoriteRecipes[MakeFavKey(prof, name)] ~= nil
+end
+
+function ns:ToggleFavoriteRecipe(entry)
+    if not entry or not entry.name then return false end
+    JimJimDB = JimJimDB or {}
+    JimJimDB.favoriteRecipes = JimJimDB.favoriteRecipes or {}
+    local key = MakeFavKey(entry.prof, entry.name)
+    local nowFav
+    if JimJimDB.favoriteRecipes[key] then
+        JimJimDB.favoriteRecipes[key] = nil
+        nowFav = false
+    else
+        local matsCopy = {}
+        for _, m in ipairs(entry.mats or {}) do
+            table.insert(matsCopy, { id = m.id or m.itemID, name = m.name, qty = m.qty or 1 })
+        end
+        JimJimDB.favoriteRecipes[key] = {
+            key      = key,
+            name     = entry.name,
+            prof     = entry.prof or "Crafting",
+            source   = entry.source or "",
+            skill    = entry.skill or entry.min or 0,
+            recipeID = entry.recipeID,
+            icon     = entry.icon,
+            mats     = matsCopy,
+        }
+        nowFav = true
+    end
+    if ns.OnFavoritesChanged then pcall(ns.OnFavoritesChanged, ns) end
+    return nowFav
+end
+
+function ns:GetFavoriteRecipes(profFilter)
+    local list = {}
+    if not JimJimDB or not JimJimDB.favoriteRecipes then return list end
+    local pf = profFilter and string.lower(profFilter) or nil
+    for _, rec in pairs(JimJimDB.favoriteRecipes) do
+        if (not pf) or pf == "all" or string.lower(rec.prof or "") == pf then
+            table.insert(list, rec)
+        end
+    end
+    table.sort(list, function(a, b)
+        if (a.prof or "") ~= (b.prof or "") then return (a.prof or "") < (b.prof or "") end
+        return (a.name or "") < (b.name or "")
+    end)
+    return list
 end
 
 function ns:GetPriceSourceName()

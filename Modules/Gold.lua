@@ -641,6 +641,11 @@ local function ShowRecipeDetail(entry)
         ns.UI:ApplyBackdrop(p.openProfBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
         local opt = p.openProfBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); opt:SetPoint("CENTER"); opt:SetText("Open in profession")
 
+        p.favBtn = CreateFrame("Button", nil, p, BackdropTemplateMixin and "BackdropTemplate")
+        p.favBtn:SetSize(112, 22); p.favBtn:SetPoint("BOTTOMRIGHT", -14, 44)
+        ns.UI:ApplyBackdrop(p.favBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
+        p.favBtn.txt = p.favBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); p.favBtn.txt:SetPoint("CENTER"); p.favBtn.txt:SetText("* Favorite")
+
         detailPanel = p
     end
 
@@ -695,10 +700,36 @@ local function ShowRecipeDetail(entry)
             end
         end
         p.qtyText:SetText(tostring(mult))
+        if p.favBtn then
+            local isFav = ns.IsFavoriteRecipe and ns:IsFavoriteRecipe(entry.profName, rec.name) or false
+            if isFav then
+                ns.UI:SetBackdropColors(p.favBtn, { 0.28, 0.21, 0.08, 0.95 }, ns.UI.COLORS.gold)
+                p.favBtn.txt:SetText("|cffffd700* Favorited|r")
+            else
+                ns.UI:SetBackdropColors(p.favBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft)
+                p.favBtn.txt:SetText("* Favorite")
+            end
+        end
     end
 
     p.minus:SetScript("OnClick", function() p._craftCount = math.max(1, p._craftCount - 1); UpdateDetail() end)
     p.plus:SetScript("OnClick", function() p._craftCount = p._craftCount + 1; UpdateDetail() end)
+    if p.favBtn then
+        p.favBtn:SetScript("OnClick", function()
+            if ns.ToggleFavoriteRecipe then
+                local mats = {}
+                for _, mat in ipairs(entry.recipe.reagents or {}) do
+                    local det = GetItemDetails(mat.itemID)
+                    table.insert(mats, { id = mat.itemID, name = (det and det.name) or ("Item #" .. tostring(mat.itemID)), qty = mat.qty or 1 })
+                end
+                ns:ToggleFavoriteRecipe({
+                    name = entry.recipe.name, prof = entry.profName,
+                    mats = mats, recipeID = entry.recipe.recipeID, icon = entry.icon,
+                })
+                UpdateDetail()
+            end
+        end)
+    end
     p.trackBtn:SetScript("OnClick", function()
         local batch = {}
         for _, mat in ipairs(entry.recipe.reagents or {}) do

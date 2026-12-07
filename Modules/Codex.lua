@@ -550,7 +550,14 @@ local function RefreshRecipesView()
     local q = string.lower(strtrim(recSearch or ""))
     local filtered = {}
     for _, r in ipairs(allRec) do
-        local matchProf = (recProf == "ALL") or (r.prof == recProf)
+        local matchProf
+        if recProf == "ALL" then
+            matchProf = true
+        elseif recProf == "FAVORITES" then
+            matchProf = ns.IsFavoriteRecipe and ns:IsFavoriteRecipe(r.prof, r.name) or false
+        else
+            matchProf = (r.prof == recProf)
+        end
         local matchQ = (q == "")
             or string.lower(r.name or ""):find(q, 1, true)
             or string.lower(r.source or ""):find(q, 1, true)
@@ -599,7 +606,8 @@ local function RefreshRecipesView()
 
         local isSel = selectedRecipe and selectedRecipe.name == r.name and selectedRecipe.prof == r.prof
         ns.UI:SetBackdropColors(row, isSel and ns.UI.COLORS.active or ns.UI.COLORS.card, isSel and ns.UI.COLORS.gold or ns.UI.COLORS.borderSoft)
-        row.name:SetText(r.name)
+        local isFav = ns.IsFavoriteRecipe and ns:IsFavoriteRecipe(r.prof, r.name) or false
+        row.name:SetText((isFav and "|cffffd700* |r" or "") .. r.name)
         row.sub:SetText(string.format("%s (%s)%s", r.prof, tostring(r.skill or "--"), #r.knownBy > 0 and "  |cff44dd66[Known]|r" or ""))
 
         row:ClearAllPoints(); row:SetPoint("TOPLEFT", 0, -y)
@@ -624,12 +632,12 @@ local function RefreshRecipesView()
         end
         d.mats:SetText("|cffe6c052Materials:|r\n" .. (#matLines > 0 and table.concat(matLines, "\n") or "--"))
 
-        if d.openBtn and not (InCombatLockdown and InCombatLockdown()) then
+        if d.openBtn then
             local knowsProf = myProfs[selectedRecipe.prof] == true
             if knowsProf then
                 local castSpell = (selectedRecipe.prof == "Mining") and "Smelting" or selectedRecipe.prof
-                d.openBtn:SetAttribute("type", "spell")
-                d.openBtn:SetAttribute("spell", castSpell)
+                d.openBtn._profName = selectedRecipe.prof
+                d.openBtn._recipeID = selectedRecipe.recipeID
                 d.openBtn.txt:SetText("Open " .. castSpell)
                 d.openBtn:Show()
             else
@@ -645,6 +653,30 @@ local function RefreshRecipesView()
             end
         end)
         d.trackBtn:Show()
+
+        if d.favBtn then
+            local isFav = ns.IsFavoriteRecipe and ns:IsFavoriteRecipe(selectedRecipe.prof, selectedRecipe.name) or false
+            if isFav then
+                ns.UI:SetBackdropColors(d.favBtn, { 0.28, 0.21, 0.08, 0.95 }, ns.UI.COLORS.gold)
+                d.favBtn.txt:SetText("|cffffd700* Favorited|r")
+            else
+                ns.UI:SetBackdropColors(d.favBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft)
+                d.favBtn.txt:SetText("* Favorite")
+            end
+            d.favBtn:SetScript("OnClick", function()
+                if ns.ToggleFavoriteRecipe then
+                    local firstM = selectedRecipe.mats and selectedRecipe.mats[1] and selectedRecipe.mats[1].id
+                    ns:ToggleFavoriteRecipe({
+                        name = selectedRecipe.name, prof = selectedRecipe.prof,
+                        mats = selectedRecipe.mats, source = selectedRecipe.source,
+                        skill = selectedRecipe.skill, recipeID = selectedRecipe.recipeID,
+                        icon = firstM and ns:SafeGetItemIcon(firstM) or nil,
+                    })
+                    RefreshRecipesView()
+                end
+            end)
+            d.favBtn:Show()
+        end
     end
 end
 
@@ -855,6 +887,7 @@ local function BuildCodexTab(parent)
     local prevRP
     for _, p in ipairs({
         { k = "ALL",            l = "All" },
+        { k = "FAVORITES",      l = "* Fav" },
         { k = "Alchemy",        l = "Alch" },
         { k = "Blacksmithing",  l = "BS" },
         { k = "Enchanting",     l = "Ench" },
@@ -862,7 +895,7 @@ local function BuildCodexTab(parent)
         { k = "Leatherworking", l = "LW" },
         { k = "Tailoring",      l = "Tailor" },
         { k = "Cooking",        l = "Cook" },
-        { k = "First Aid",      l = "First Aid" },
+        { k = "First Aid",      l = "FA" },
     }) do
         local b = CreateFrame("Button", nil, recView, BackdropTemplateMixin and "BackdropTemplate")
         b:SetHeight(20)
@@ -893,13 +926,23 @@ local function BuildCodexTab(parent)
     local rtt = rd.trackBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); rtt:SetPoint("CENTER"); rtt:SetText("Shopping List")
     rd.trackBtn:Hide()
 
-    rd.openBtn = CreateFrame("Button", nil, rd, "SecureActionButtonTemplate,BackdropTemplate")
+    -- Normal (non-secure) button using C_TradeSkillUI so JimJimMainFrame is NEVER combat-locked!
+    rd.openBtn = CreateFrame("Button", nil, rd, BackdropTemplateMixin and "BackdropTemplate")
     rd.openBtn:SetSize(112, 22); rd.openBtn:SetPoint("TOPRIGHT", rd.trackBtn, "BOTTOMRIGHT", 0, -6)
-    rd.openBtn:RegisterForClicks("LeftButtonUp")
-    rd.openBtn:SetAttribute("useOnKeyDown", false)
     ns.UI:ApplyBackdrop(rd.openBtn, { 0.14, 0.22, 0.32, 0.95 }, { 0.35, 0.60, 0.92, 0.95 }, 8)
     rd.openBtn.txt = rd.openBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); rd.openBtn.txt:SetPoint("CENTER"); rd.openBtn.txt:SetText("Open Prof")
+    rd.openBtn:SetScript("OnClick", function(self)
+        if ns.OpenProfessionWindow then
+            ns:OpenProfessionWindow(self._profName, self._recipeID)
+        end
+    end)
     rd.openBtn:Hide()
+
+    rd.favBtn = CreateFrame("Button", nil, rd, BackdropTemplateMixin and "BackdropTemplate")
+    rd.favBtn:SetSize(112, 22); rd.favBtn:SetPoint("TOPRIGHT", rd.openBtn, "BOTTOMRIGHT", 0, -6)
+    ns.UI:ApplyBackdrop(rd.favBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
+    rd.favBtn.txt = rd.favBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); rd.favBtn.txt:SetPoint("CENTER"); rd.favBtn.txt:SetText("* Favorite")
+    rd.favBtn:Hide()
     recView.detail = rd
 
     -- 3. GUILD VIEW
