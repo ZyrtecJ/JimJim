@@ -19,3 +19,101 @@ jobs:
         uses: BigWigsMods/packager@v2
         env:
           GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
+      - name: Announce Release on Discord
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$DISCORD_WEBHOOK_URL" ]; then
+            echo "DISCORD_WEBHOOK_URL secret is not set; skipping Discord announcement."
+            exit 0
+          fi
+
+          PREV_TAG=$(git describe --tags --abbrev=0 --match "v*" HEAD^ 2>/dev/null || true)
+          if [ -n "$PREV_TAG" ]; then
+            CHANGELOG=$(git log "${PREV_TAG}..HEAD" --no-merges --pretty=format:"• %s")
+          else
+            CHANGELOG=$(git log -1 --pretty=format:"• %s")
+          fi
+          if [ -z "$CHANGELOG" ]; then
+            CHANGELOG=$(git log -1 --pretty=format:"• %s")
+          fi
+
+          export CHANGELOG
+          python3 - <<'PY'
+          import json, os, urllib.request
+
+          tag = os.environ["TAG"]
+          repo = os.environ["REPO"]
+          token = os.environ["GITHUB_TOKEN"]
+          changelog = os.environ.get("CHANGELOG", "").strip() or "• New release published."
+
+          if len(changelog) > 1800:
+              changelog = changelog[:1750].rstrip() + "\n… *(see full changelog on GitHub)*"
+
+          release_url = f"https://github.com/{repo}/releases/tag/{tag}"
+          zip_name, zip_url = None, None
+
+          try:
+              req = urllib.request.Request(
+                  f"https://api.github.com/repos/{repo}/releases/tags/{tag}",
+                  headers={
+                      "Authorization": f"Bearer {token}",
+                      "Accept": "application/vnd.github+json",
+                      "User-Agent": "JimJim-Release-Workflow",
+                  },
+              )
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  data = json.loads(resp.read().decode("utf-8"))
+                  release_url = data.get("html_url") or release_url
+                  for asset in data.get("assets", []):
+                      name = asset.get("name", "")
+                      if name.endswith(".zip"):
+                          zip_name = name
+                          zip_url = asset.get("browser_download_url")
+                          break
+          except Exception as exc:
+              print(f"Note: could not inspect release assets ({exc}); using release page URL.")
+
+          fields = [
+              {
+                  "name": "How to Update",
+                  "value": f"Click **Update** in **WoWUp**, or view the release on [GitHub]({release_url}).",
+                  "inline": False,
+              }
+          ]
+          if zip_name and zip_url:
+              fields.append(
+                  {
+                      "name": "Direct Download",
+                      "value": f"[{zip_name}]({zip_url})",
+                      "inline": False,
+                  }
+              )
+
+          payload = {
+              "username": "JimJim Releases",
+              "allowed_mentions": {"parse": []},
+              "embeds": [
+                  {
+                      "title": f"JimJim {tag} Released",
+                      "url": release_url,
+                      "color": 0xE6C052,
+                      "description": f"**What's New**\n{changelog}",
+                      "fields": fields,
+                      "footer": {"text": "JimJim Crafting Companion • WoW Forever"},
+                  }
+              ],
+          }
+
+          with open("/tmp/discord_payload.json", "w", encoding="utf-8") as fh:
+              json.dump(payload, fh)
+          PY
+
+          curl -sS -f -X POST \
+            -H "Content-Type: application/json" \
+            -d @/tmp/discord_payload.json \
+            "$DISCORD_WEBHOOK_URL"
+          echo "Discord release announcement sent."
