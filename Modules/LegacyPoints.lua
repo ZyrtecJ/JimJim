@@ -50,7 +50,8 @@ local STEP_OUTPUT_META = {
     ["Rough Dynamite"]              = { id = 4358,  qty = 2, vendor = 4,    sec = 1.5 },
     ["Handful of Copper Bolts"]     = { id = 4359,  qty = 1, vendor = 6,    sec = 1.5, inter = true },
     ["Copper Tube"]                 = { id = 4361,  qty = 1, vendor = 25,   sec = 2.0 },
-    ["Arclight Spanner"]            = { id = 6219,  qty = 1, vendor = 88,   sec = 3.0 },
+    ["Arclight Spanner"]            = { id = 6219,  qty = 1, vendor = 88,   sec = 3.0, tool = true },
+    ["Gyromatic Micro-Adjustor"]    = { id = 10498, qty = 1, vendor = 150,  sec = 3.5, tool = true },
     ["Rough Copper Bomb"]           = { id = 4360,  qty = 2, vendor = 15,   sec = 2.5 },
     ["Coarse Blasting Powder"]      = { id = 4364,  qty = 1, vendor = 12,   sec = 1.5, inter = true },
     ["Coarse Dynamite"]             = { id = 4365,  qty = 2, vendor = 12,   sec = 2.0 },
@@ -166,6 +167,11 @@ local STEP_OUTPUT_META = {
     ["Heavy Runecloth Bandage"]     = { id = 14530, qty = 1, vendor = 1000, sec = 1.5 },
 
     -- Enchanting (enchants produce no vendorable item; wands/oils do)
+    ["Runed Copper Rod"]            = { id = 6218,  qty = 1, vendor = 0,    sec = 3.0, tool = true },
+    ["Runed Silver Rod"]            = { id = 6339,  qty = 1, vendor = 0,    sec = 3.0, tool = true },
+    ["Runed Golden Rod"]            = { id = 11130, qty = 1, vendor = 0,    sec = 3.5, tool = true },
+    ["Runed Truesilver Rod"]        = { id = 11145, qty = 1, vendor = 0,    sec = 4.0, tool = true },
+    ["Runed Arcanite Rod"]          = { id = 16207, qty = 1, vendor = 0,    sec = 5.0, tool = true },
     ["Lesser Magic Wand"]           = { id = 11287, qty = 1, vendor = 145,  sec = 2.5 },
     ["Greater Magic Wand"]          = { id = 11288, qty = 1, vendor = 420,  sec = 3.0 },
     ["Minor Mana Oil"]              = { id = 20745, qty = 1, vendor = 125,  sec = 2.5 },
@@ -197,34 +203,93 @@ local STEP_OUTPUT_META = {
 }
 
 -- =========================
+-- CRAFTED INTERMEDIATE -> RAW MATS EXPANSION (ALL 8 PROFESSIONS)
+-- Prevents any route from telling players to "buy" crafted-only intermediates on the AH
+-- =========================
+local INTERMEDIATE_RAW_RECIPES = {
+    -- Blacksmithing
+    [3470]  = { name = "Rough Grinding Stone",   sec = 1.5, mats = { { id = 2835, name = "Rough Stone", qty = 2 } } },
+    [3478]  = { name = "Coarse Grinding Stone",  sec = 1.5, mats = { { id = 2836, name = "Coarse Stone", qty = 2 } } },
+    [3486]  = { name = "Heavy Grinding Stone",   sec = 2.0, mats = { { id = 2838, name = "Heavy Stone", qty = 3 } } },
+    [7966]  = { name = "Solid Grinding Stone",   sec = 2.0, mats = { { id = 7912, name = "Solid Stone", qty = 4 } } },
+    -- Engineering
+    [4357]  = { name = "Rough Blasting Powder",  sec = 1.5, mats = { { id = 2835, name = "Rough Stone", qty = 1 } } },
+    [4359]  = { name = "Handful of Copper Bolts",sec = 1.5, mats = { { id = 2840, name = "Copper Bar", qty = 1 } } },
+    [4364]  = { name = "Coarse Blasting Powder", sec = 1.5, mats = { { id = 2836, name = "Coarse Stone", qty = 1 } } },
+    [4371]  = { name = "Bronze Tube",            sec = 2.5, mats = { { id = 2841, name = "Bronze Bar", qty = 2 }, { id = 2880, name = "Weak Flux", qty = 1 } } },
+    [4377]  = { name = "Heavy Blasting Powder",  sec = 2.0, mats = { { id = 2838, name = "Heavy Stone", qty = 1 } } },
+    [4375]  = { name = "Whirring Bronze Gizmo",  sec = 2.5, mats = { { id = 2841, name = "Bronze Bar", qty = 2 }, { id = 2592, name = "Wool Cloth", qty = 1 } } },
+    [4382]  = { name = "Bronze Framework",       sec = 3.0, mats = { { id = 2841, name = "Bronze Bar", qty = 2 }, { id = 2319, name = "Medium Leather", qty = 1 }, { id = 2592, name = "Wool Cloth", qty = 1 } } },
+    [10505] = { name = "Solid Blasting Powder",  sec = 2.0, mats = { { id = 7912, name = "Solid Stone", qty = 2 } } },
+    [10560] = { name = "Unstable Trigger",       sec = 3.0, mats = { { id = 3860, name = "Mithril Bar", qty = 1 }, { id = 4338, name = "Mageweave Cloth", qty = 1 }, { id = 10505, name = "Solid Blasting Powder", qty = 1 } } },
+    [10561] = { name = "Mithril Casing",         sec = 3.0, mats = { { id = 3860, name = "Mithril Bar", qty = 3 } } },
+    [15992] = { name = "Dense Blasting Powder",  sec = 2.0, mats = { { id = 12365, name = "Dense Stone", qty = 2 } } },
+    [15994] = { name = "Thorium Widget",         sec = 3.0, mats = { { id = 12359, name = "Thorium Bar", qty = 3 }, { id = 14047, name = "Runecloth", qty = 1 } } },
+    -- Tailoring
+    [2996]  = { name = "Bolt of Linen Cloth",    sec = 1.5, mats = { { id = 2589, name = "Linen Cloth", qty = 2 } } },
+    [2997]  = { name = "Bolt of Woolen Cloth",   sec = 2.0, mats = { { id = 2592, name = "Wool Cloth", qty = 3 } } },
+    [4305]  = { name = "Bolt of Silk Cloth",     sec = 2.5, mats = { { id = 4306, name = "Silk Cloth", qty = 4 } } },
+    [4339]  = { name = "Bolt of Mageweave",      sec = 2.5, mats = { { id = 4338, name = "Mageweave Cloth", qty = 5 } } },
+    [14048] = { name = "Bolt of Runecloth",      sec = 2.5, mats = { { id = 14047, name = "Runecloth", qty = 5 } } },
+    -- Leatherworking
+    [4231]  = { name = "Cured Light Hide",       sec = 2.0, mats = { { id = 783, name = "Light Hide", qty = 1 }, { id = 4289, name = "Salt", qty = 1 } } },
+    [4233]  = { name = "Cured Medium Hide",      sec = 2.5, mats = { { id = 4232, name = "Medium Hide", qty = 1 }, { id = 4289, name = "Salt", qty = 1 } } },
+    [4236]  = { name = "Cured Heavy Hide",       sec = 2.5, mats = { { id = 4235, name = "Heavy Hide", qty = 1 }, { id = 4289, name = "Salt", qty = 3 } } },
+    [4246]  = { name = "Fine Leather Belt",      sec = 3.5, mats = { { id = 2318, name = "Light Leather", qty = 6 }, { id = 2320, name = "Coarse Thread", qty = 2 } } },
+    -- Alchemy
+    [118]   = { name = "Minor Healing Potion",   sec = 2.0, mats = { { id = 2447, name = "Peacebloom", qty = 1 }, { id = 765, name = "Silverleaf", qty = 1 }, { id = 3371, name = "Empty Vial", qty = 1 } } },
+    [6371]  = { name = "Fire Oil",               sec = 2.0, mats = { { id = 6359, name = "Firefin Snapper", qty = 2 }, { id = 3371, name = "Empty Vial", qty = 1 } } },
+    [13423] = { name = "Stonescale Oil",         sec = 2.5, mats = { { id = 13422, name = "Stonescale Eel", qty = 1 }, { id = 3372, name = "Leaded Vial", qty = 1 } } },
+}
+
+-- =========================
+-- MANDATORY PROFESSION TOOLS (Checked against bags/bank — NEVER skipped by optimizer!)
+-- =========================
+local MANDATORY_TOOLS = {
+    ["Blacksmithing"] = {
+        { id = 5956, name = "Blacksmith Hammer", reqSkill = 1, isVendorTool = true, source = "Blacksmithing / Trade Vendor (18c)" },
+    },
+    ["Engineering"] = {
+        { id = 5956,  name = "Blacksmith Hammer",       reqSkill = 1,   isVendorTool = true, source = "Trade / Engineering Supplies Vendor (18c)" },
+        { id = 6219,  name = "Arclight Spanner",        reqSkill = 50,  source = "ENG Trainer (Required tool — keep in bags!)", mats = { { id = 2840, name = "Copper Bar", qty = 6 } } },
+        { id = 10498, name = "Gyromatic Micro-Adjustor",reqSkill = 175, source = "ENG Expert Trainer (Required tool — keep in bags!)", mats = { { id = 3859, name = "Steel Bar", qty = 4 } } },
+    },
+    ["Enchanting"] = {
+        { id = 6218,  name = "Runed Copper Rod",        reqSkill = 1,   source = "ENCH Trainer (Required rod — keep in bags!)", mats = { { id = 6217, name = "Copper Rod", qty = 1 }, { id = 247786, name = "Mote of Magic", qty = 1 } } },
+        { id = 6339,  name = "Runed Silver Rod",        reqSkill = 100, source = "ENCH Journeyman Trainer (Required rod — keep in bags!)", mats = { { id = 6338, name = "Silver Rod", qty = 1 }, { id = 10940, name = "Strange Dust", qty = 3 }, { id = 10938, name = "Lesser Magic Essence", qty = 4 }, { id = 1210, name = "Shadowgem", qty = 1 } } },
+        { id = 11130, name = "Runed Golden Rod",        reqSkill = 150, source = "ENCH Expert Trainer (Required rod — keep in bags!)", mats = { { id = 11128, name = "Golden Rod", qty = 1 }, { id = 5500, name = "Iridescent Pearl", qty = 1 }, { id = 11082, name = "Greater Astral Essence", qty = 1 }, { id = 11083, name = "Soul Dust", qty = 1 } } },
+        { id = 11145, name = "Runed Truesilver Rod",    reqSkill = 200, source = "ENCH Expert Trainer (Required rod — keep in bags!)", mats = { { id = 11144, name = "Truesilver Rod", qty = 1 }, { id = 7971, name = "Black Pearl", qty = 1 }, { id = 11135, name = "Greater Mystic Essence", qty = 1 }, { id = 11137, name = "Vision Dust", qty = 1 } } },
+        { id = 16207, name = "Runed Arcanite Rod",      reqSkill = 290, source = "Vendor BoP: Lorelae Wintersong (Moonglade — keep in bags!)", mats = { { id = 16206, name = "Arcanite Rod", qty = 1 }, { id = 13926, name = "Golden Pearl", qty = 1 }, { id = 16204, name = "Illusion Dust", qty = 10 }, { id = 16203, name = "Greater Eternal Essence", qty = 4 }, { id = 14343, name = "Small Brilliant Shard", qty = 4 }, { id = 14344, name = "Large Brilliant Shard", qty = 2 } } },
+    },
+}
+
+-- =========================
 -- EXTRA 1-150 LEGACY SHORTCUT ALTERNATIVES
--- Evaluated automatically in "Cheapest Path" mode so players stopping at 150 can dodge expensive 1-300 bottlenecks
+-- Evaluated ONLY in "Cheapest (AH Alt)" mode so players stopping at 150 can dodge expensive AH spikes
 -- =========================
 local LEGACY_150_ALTS = {
     ["Blacksmithing"] = {
         { min = 1,   max = 40,  name = "Rough Sharpening Stone",    qty = 53, source = "BS Trainer (Legacy 150 shortcut)", legacyAlt = true, mats = { { id = 2835, name = "Rough Stone", qty = 53 } } },
-        { min = 25,  max = 65,  name = "Copper Bracers",            qty = 45, source = "BS Trainer (Alt: Copper over Stone)", legacyAlt = true, mats = { { id = 2840, name = "Copper Bar", qty = 90 } } },
+        { min = 25,  max = 55,  name = "Copper Bracers",            qty = 38, source = "BS Trainer (Alt: Copper over Stone)", legacyAlt = true, mats = { { id = 2840, name = "Copper Bar", qty = 76 } } },
         { min = 65,  max = 75,  name = "Coarse Sharpening Stone",   qty = 14, source = "BS Trainer (Legacy 150 shortcut)", legacyAlt = true, mats = { { id = 2836, name = "Coarse Stone", qty = 14 } } },
         { min = 75,  max = 95,  name = "Runed Copper Belt",         qty = 24, source = "BS Trainer (Alt: Copper over Bronze)", legacyAlt = true, mats = { { id = 2840, name = "Copper Bar", qty = 240 } } },
         { min = 95,  max = 115, name = "Rough Bronze Boots",        qty = 24, source = "BS Trainer (Legacy 150 shortcut)", legacyAlt = true, mats = { { id = 2841, name = "Bronze Bar", qty = 144 }, { id = 3470, name = "Rough Grinding Stone", qty = 144 } } },
-        { min = 100, max = 126, name = "Patterned Bronze Bracers",  qty = 30, source = "BS Trainer (Skip Heavy Stone for 150!)", legacyAlt = true, mats = { { id = 2841, name = "Bronze Bar", qty = 150 }, { id = 3478, name = "Coarse Grinding Stone", qty = 60 } } },
-        { min = 110, max = 126, name = "Rough Bronze Shoulders",    qty = 20, source = "BS Trainer (Alt: No Grinding Stone)", legacyAlt = true, mats = { { id = 2841, name = "Bronze Bar", qty = 100 }, { id = 1210, name = "Shadowgem", qty = 20 }, { id = 3478, name = "Coarse Grinding Stone", qty = 20 } } },
-        { min = 126, max = 150, name = "Bronze Warhammer",          qty = 32, source = "BS Trainer (No Iron/Silver needed to 150)", legacyAlt = true, mats = { { id = 2841, name = "Bronze Bar", qty = 256 }, { id = 3466, name = "Strong Flux", qty = 32 }, { id = 2319, name = "Medium Leather", qty = 32 } } },
-        { min = 140, max = 150, name = "Golden Rod",                qty = 12, source = "BS Trainer (Alt: Gold over Iron)", legacyAlt = true, mats = { { id = 3577, name = "Gold Bar", qty = 12 }, { id = 3478, name = "Coarse Grinding Stone", qty = 24 } } },
+        { min = 100, max = 125, name = "Patterned Bronze Bracers",  qty = 30, source = "BS Trainer (Skip Heavy Stone for 150!)", legacyAlt = true, mats = { { id = 2841, name = "Bronze Bar", qty = 150 }, { id = 3478, name = "Coarse Grinding Stone", qty = 60 } } },
+        { min = 110, max = 126, name = "Rough Bronze Shoulders",    qty = 20, source = "BS Trainer (Alt: Shadowgem)", legacyAlt = true, mats = { { id = 2841, name = "Bronze Bar", qty = 100 }, { id = 1210, name = "Shadowgem", qty = 20 }, { id = 3478, name = "Coarse Grinding Stone", qty = 20 } } },
+        { min = 125, max = 145, name = "Bronze Warhammer",          qty = 26, source = "BS Trainer (No Iron/Silver needed)", legacyAlt = true, mats = { { id = 2841, name = "Bronze Bar", qty = 208 }, { id = 3466, name = "Strong Flux", qty = 26 }, { id = 2319, name = "Medium Leather", qty = 26 } } },
         { min = 175, max = 195, name = "Solid Weightstone",         qty = 30, source = "BS Trainer (Cheap Stone shortcut to 225)", legacyAlt = true, mats = { { id = 7912, name = "Solid Stone", qty = 30 }, { id = 4306, name = "Silk Cloth", qty = 30 } } },
         { min = 225, max = 250, name = "Dense Weightstone",         qty = 36, source = "BS Trainer (Cheap Dense Stone shortcut to 300)", legacyAlt = true, mats = { { id = 12365, name = "Dense Stone", qty = 36 }, { id = 14047, name = "Runecloth", qty = 36 } } },
     },
     ["Engineering"] = {
-        { min = 1,   max = 40,  name = "Rough Dynamite",            qty = 45, source = "ENG Trainer (Legacy shortcut)", legacyAlt = true, mats = { { id = 4357, name = "Rough Blasting Powder", qty = 90 }, { id = 2589, name = "Linen Cloth", qty = 45 } } },
-        { min = 50,  max = 75,  name = "Copper Tube",               qty = 30, source = "ENG Trainer (Alt: No Linen/Bombs)", legacyAlt = true, mats = { { id = 2840, name = "Copper Bar", qty = 60 }, { id = 2880, name = "Weak Flux", qty = 30 } } },
-        { min = 100, max = 125, name = "Bronze Tube",               qty = 30, source = "ENG Trainer (Skip Silver Contact)", legacyAlt = true, mats = { { id = 2841, name = "Bronze Bar", qty = 60 }, { id = 2880, name = "Weak Flux", qty = 30 } } },
-        { min = 125, max = 150, name = "Heavy Blasting Powder",     qty = 45, source = "ENG Trainer (Fast Stone to 150)", legacyAlt = true, mats = { { id = 2838, name = "Heavy Stone", qty = 45 } } },
-        { min = 125, max = 150, name = "Heavy Dynamite",            qty = 32, source = "ENG Trainer (Alt: Cheap to 150)", legacyAlt = true, mats = { { id = 4377, name = "Heavy Blasting Powder", qty = 64 }, { id = 2592, name = "Wool Cloth", qty = 32 } } },
+        { min = 50,  max = 75,  name = "Copper Tube",               qty = 30, source = "ENG Trainer (Alt: No Linen/Bombs; Weak Flux = Vendor!)", legacyAlt = true, mats = { { id = 2840, name = "Copper Bar", qty = 60 }, { id = 2880, name = "Weak Flux", qty = 30 } } },
+        { min = 105, max = 125, name = "Bronze Tube",               qty = 30, source = "ENG Trainer (Weak Flux = Vendor!)", legacyAlt = true, mats = { { id = 2841, name = "Bronze Bar", qty = 60 }, { id = 2880, name = "Weak Flux", qty = 30 } } },
+        { min = 125, max = 140, name = "Heavy Blasting Powder",     qty = 24, source = "ENG Trainer (Fast Stone — keep for 150-300!)", legacyAlt = true, mats = { { id = 2838, name = "Heavy Stone", qty = 24 } } },
+        { min = 145, max = 160, name = "Bronze Framework",          qty = 15, source = "ENG Trainer (100% orange 145-160 — keep for 150-300!)", legacyAlt = true, mats = { { id = 2841, name = "Bronze Bar", qty = 30 }, { id = 2319, name = "Medium Leather", qty = 15 }, { id = 2592, name = "Wool Cloth", qty = 15 } } },
         { min = 215, max = 235, name = "Mithril Frag Bomb",         qty = 24, source = "ENG Trainer (Alt: Mithril shortcut to 225/235)", legacyAlt = true, mats = { { id = 10561, name = "Mithril Casing", qty = 24 }, { id = 10560, name = "Unstable Trigger", qty = 24 }, { id = 10505, name = "Solid Blasting Powder", qty = 24 } } },
     },
     ["Tailoring"] = {
         { min = 30,  max = 55,  name = "Brown Linen Pants",         qty = 28, source = "TAILOR Trainer (High vendor sell-back)", legacyAlt = true, mats = { { id = 2996, name = "Bolt of Linen Cloth", qty = 56 }, { id = 2320, name = "Coarse Thread", qty = 28 } } },
-        { min = 45,  max = 75,  name = "Reinforced Linen Cape",     qty = 36, source = "TAILOR Trainer (Extend Linen to 75)", legacyAlt = true, mats = { { id = 2996, name = "Bolt of Linen Cloth", qty = 72 }, { id = 2320, name = "Coarse Thread", qty = 108 } } },
+        { min = 60,  max = 75,  name = "Reinforced Linen Cape",     qty = 22, source = "TAILOR Trainer (Extend Linen to 75)", legacyAlt = true, mats = { { id = 2996, name = "Bolt of Linen Cloth", qty = 44 }, { id = 2320, name = "Coarse Thread", qty = 66 } } },
         { min = 100, max = 115, name = "Gray Woolen Shirt",         qty = 18, source = "TAILOR Trainer (Alt: Wool over Silk)", legacyAlt = true, mats = { { id = 2997, name = "Bolt of Woolen Cloth", qty = 36 }, { id = 2321, name = "Fine Thread", qty = 18 }, { id = 4340, name = "Gray Dye", qty = 18 } } },
         { min = 125, max = 150, name = "Silk Headband",             qty = 30, source = "TAILOR Trainer (No Heavy Leather / Mageweave!)", legacyAlt = true, mats = { { id = 4305, name = "Bolt of Silk Cloth", qty = 90 }, { id = 2321, name = "Fine Thread", qty = 60 } } },
         { min = 260, max = 280, name = "Runecloth Gloves",          qty = 24, source = "Vendor Pattern (Alt to Runecloth Bag/Belt)", legacyAlt = true, mats = { { id = 14048, name = "Bolt of Runecloth", qty = 96 }, { id = 8170, name = "Rugged Leather", qty = 96 }, { id = 14341, name = "Rune Thread", qty = 24 } } },
@@ -236,8 +301,8 @@ local LEGACY_150_ALTS = {
         { min = 55,  max = 85,  name = "Embossed Leather Gloves",   qty = 36, source = "LW Trainer (Skip Hide curing)", legacyAlt = true, mats = { { id = 2318, name = "Light Leather", qty = 108 }, { id = 2320, name = "Coarse Thread", qty = 72 } } },
         { min = 85,  max = 105, name = "Fine Leather Belt",         qty = 24, source = "LW Trainer (High vendor sell-back)", legacyAlt = true, mats = { { id = 2318, name = "Light Leather", qty = 144 }, { id = 2320, name = "Coarse Thread", qty = 48 } } },
         { min = 100, max = 125, name = "Medium Armor Kit",          qty = 30, source = "LW Trainer (Simple Medium Leather)", legacyAlt = true, mats = { { id = 2319, name = "Medium Leather", qty = 120 }, { id = 2321, name = "Fine Thread", qty = 30 } } },
-        { min = 125, max = 150, name = "Dark Leather Belt",         qty = 30, source = "LW Trainer (High vendor sell-back to 150)", legacyAlt = true, mats = { { id = 2319, name = "Medium Leather", qty = 120 }, { id = 4233, name = "Cured Medium Hide", qty = 30 }, { id = 2321, name = "Fine Thread", qty = 60 }, { id = 4340, name = "Gray Dye", qty = 30 } } },
-        { min = 125, max = 150, name = "Hillman's Cloak",           qty = 32, source = "LW Trainer (No Hide needed to 150)", legacyAlt = true, mats = { { id = 4234, name = "Heavy Leather", qty = 160 }, { id = 2321, name = "Fine Thread", qty = 64 } } },
+        { min = 115, max = 145, name = "Dark Leather Pants",        qty = 36, source = "LW Trainer (No Hides needed to 145)", legacyAlt = true, mats = { { id = 2319, name = "Medium Leather", qty = 432 }, { id = 4340, name = "Gray Dye", qty = 36 }, { id = 2321, name = "Fine Thread", qty = 36 } } },
+        { min = 125, max = 150, name = "Dark Leather Belt",         qty = 30, source = "LW Trainer (High vendor sell-back to 150)", legacyAlt = true, mats = { { id = 4246, name = "Fine Leather Belt", qty = 30 }, { id = 4233, name = "Cured Medium Hide", qty = 30 }, { id = 2321, name = "Fine Thread", qty = 60 }, { id = 4340, name = "Gray Dye", qty = 30 } } },
         { min = 150, max = 180, name = "Heavy Armor Kit",           qty = 36, source = "LW Trainer (Simple Heavy Leather to 180)", legacyAlt = true, mats = { { id = 4234, name = "Heavy Leather", qty = 180 }, { id = 2321, name = "Fine Thread", qty = 36 } } },
         { min = 200, max = 225, name = "Thick Armor Kit",           qty = 30, source = "LW Trainer (Clean Thick Leather to 225)", legacyAlt = true, mats = { { id = 4304, name = "Thick Leather", qty = 150 }, { id = 4291, name = "Silken Thread", qty = 30 } } },
         { min = 205, max = 235, name = "Nightscape Tunic",          qty = 34, source = "LW Trainer (High vendor sell-back)", legacyAlt = true, mats = { { id = 4304, name = "Thick Leather", qty = 238 }, { id = 4291, name = "Silken Thread", qty = 68 } } },
@@ -248,14 +313,14 @@ local LEGACY_150_ALTS = {
         { min = 56,  max = 90,  name = "Lesser Healing Potion",     qty = 40, source = "ALCH Trainer (Reuses Minor Healing)", legacyAlt = true, mats = { { id = 118, name = "Minor Healing Potion", qty = 40 }, { id = 2450, name = "Briarthorn", qty = 40 } } },
         { min = 80,  max = 105, name = "Blackmouth Oil",            qty = 30, source = "ALCH Trainer (Alt: Cheap Fish Oil)", legacyAlt = true, mats = { { id = 6358, name = "Oily Blackmouth", qty = 60 }, { id = 3371, name = "Empty Vial", qty = 30 } } },
         { min = 110, max = 140, name = "Healing Potion",            qty = 36, source = "ALCH Trainer (Alt: Bruiseweed + Briarthorn)", legacyAlt = true, mats = { { id = 2453, name = "Bruiseweed", qty = 36 }, { id = 2450, name = "Briarthorn", qty = 36 }, { id = 3372, name = "Leaded Vial", qty = 36 } } },
-        { min = 130, max = 150, name = "Elixir of Lesser Agility",  qty = 24, source = "ALCH Trainer (Alt: No Firefin Snapper)", legacyAlt = true, mats = { { id = 3355, name = "Wild Steelbloom", qty = 24 }, { id = 2452, name = "Swiftthistle", qty = 24 }, { id = 3372, name = "Leaded Vial", qty = 24 } } },
+        { min = 140, max = 155, name = "Elixir of Lesser Agility",  qty = 18, source = "ALCH Trainer (Alt: No Firefin Snapper)", legacyAlt = true, mats = { { id = 3355, name = "Wild Steelbloom", qty = 18 }, { id = 2452, name = "Swiftthistle", qty = 18 }, { id = 3372, name = "Leaded Vial", qty = 18 } } },
         { min = 155, max = 185, name = "Greater Healing Potion",    qty = 36, source = "ALCH Trainer (Alt: Liferoot + Kingsblood)", legacyAlt = true, mats = { { id = 3357, name = "Liferoot", qty = 36 }, { id = 3356, name = "Kingsblood", qty = 36 }, { id = 3372, name = "Leaded Vial", qty = 36 } } },
         { min = 185, max = 215, name = "Elixir of Agility",         qty = 36, source = "ALCH Trainer (Alt: Stranglekelp + Goldthorn)", legacyAlt = true, mats = { { id = 3820, name = "Stranglekelp", qty = 36 }, { id = 3821, name = "Goldthorn", qty = 36 }, { id = 3372, name = "Leaded Vial", qty = 36 } } },
         { min = 250, max = 275, name = "Elixir of Detect Demon",    qty = 30, source = "ALCH Trainer (Alt: Gromsblood to 275)", legacyAlt = true, mats = { { id = 8846, name = "Gromsblood", qty = 60 }, { id = 8925, name = "Crystal Vial", qty = 30 } } },
     },
     ["Enchanting"] = {
         { min = 10,  max = 45,  name = "Lesser Magic Wand",         qty = 42, source = "ENCH Trainer (Vendor sell-back wands!)", legacyAlt = true, mats = { { id = 4470, name = "Simple Wood", qty = 42 }, { id = 10938, name = "Lesser Magic Essence", qty = 42 } } },
-        { min = 110, max = 150, name = "Greater Magic Wand",        qty = 50, source = "ENCH Trainer (High vendor payback to 150)", legacyAlt = true, mats = { { id = 4470, name = "Simple Wood", qty = 50 }, { id = 10939, name = "Greater Magic Essence", qty = 50 } } },
+        { min = 70,  max = 105, name = "Greater Magic Wand",        qty = 42, source = "ENCH Trainer (High vendor payback 70-105)", legacyAlt = true, mats = { { id = 4470, name = "Simple Wood", qty = 42 }, { id = 10939, name = "Greater Magic Essence", qty = 42 } } },
     },
     ["Cooking"] = {
         { min = 1,   max = 45,  name = "Charred Wolf Meat",         qty = 50, source = "COOK Trainer (Non-fish meat route)", legacyAlt = true, mats = { { id = 2672, name = "Stringy Wolf Meat", qty = 50 } } },
@@ -263,7 +328,7 @@ local LEGACY_150_ALTS = {
         { min = 45,  max = 85,  name = "Smoked Bear Meat",          qty = 45, source = "COOK Vendor (Non-fish meat route)", legacyAlt = true, mats = { { id = 3173, name = "Bear Meat", qty = 45 } } },
         { min = 50,  max = 90,  name = "Boiled Clams",              qty = 45, source = "COOK Trainer (Clam Meat + Water)", legacyAlt = true, mats = { { id = 5503, name = "Clam Meat", qty = 45 }, { id = 159, name = "Refreshing Spring Water", qty = 45 } } },
         { min = 80,  max = 120, name = "Dry Pork Ribs",             qty = 45, source = "COOK Trainer (Non-fish meat route)", legacyAlt = true, mats = { { id = 2677, name = "Boar Ribs", qty = 45 }, { id = 2678, name = "Mild Spices", qty = 45 } } },
-        { min = 120, max = 150, name = "Lean Wolf Steak",           qty = 35, source = "COOK Vendor (Non-fish meat to 150)", legacyAlt = true, mats = { { id = 1015, name = "Lean Wolf Flank", qty = 35 }, { id = 2678, name = "Mild Spices", qty = 35 } } },
+        { min = 125, max = 150, name = "Lean Wolf Steak",           qty = 32, source = "COOK Vendor (Non-fish meat to 150)", legacyAlt = true, mats = { { id = 1015, name = "Lean Wolf Flank", qty = 32 }, { id = 2678, name = "Mild Spices", qty = 32 } } },
         { min = 130, max = 150, name = "Curiously Tasty Omelet",    qty = 24, source = "COOK Vendor (Raptor Egg to 150)", legacyAlt = true, mats = { { id = 3685, name = "Raptor Egg", qty = 24 }, { id = 2692, name = "Hot Spices", qty = 24 } } },
     },
     ["First Aid"] = {
@@ -279,8 +344,8 @@ local legacyTarget = 150       -- 150 | 225 | 300 (WoW Forever Legacy Point mile
 local fromSkill = 1
 local toSkill = 150
 local priceMode = "market"     -- "market" | "min"
-local routeMode = "cheapest"   -- "cheapest" | "standard"
-local subtractOwned = false
+local routeMode = "standard"   -- "standard" (tried-and-true default) | "cheapest" (AH-optimized alt)
+local subtractOwned = true     -- default ON so players never re-buy mats already in bags/bank!
 local viewMode = "DETAIL"      -- "DETAIL" | "COMPARE"
 
 local hostPanel, detailContainer, compareContainer
@@ -350,11 +415,13 @@ local function FormatMinutes(totalSec)
 end
 
 -- Scale a step's quantities when slicing [sMin, sMax] to [subFrom, subTo]
-local function ScaleStepForRange(step, subFrom, subTo)
+-- If useSkillQty is true and step.skillQty exists, scales from skill-up qty (not stockpiled qty)
+local function ScaleStepForRange(step, subFrom, subTo, useSkillQty)
     local fullSpan = math.max(1, (step.max or 1) - (step.min or 0))
     local useSpan = math.max(1, subTo - subFrom)
     local ratio = math.min(1, useSpan / fullSpan)
-    local scaledQty = math.max(1, math.ceil((step.qty or 1) * ratio))
+    local baseQty = (useSkillQty and step.skillQty) or step.qty or 1
+    local scaledQty = math.max(1, math.ceil(baseQty * ratio))
     local mats = {}
     for _, m in ipairs(step.mats or {}) do
         local perCraft = (m.qty or 1) / math.max(1, step.qty or 1)
@@ -366,6 +433,7 @@ local function ScaleStepForRange(step, subFrom, subTo)
         max = subTo,
         origMin = step.min,
         origMax = step.max,
+        origStep = step,
         name = step.name,
         source = step.source,
         qty = scaledQty,
@@ -376,25 +444,86 @@ local function ScaleStepForRange(step, subFrom, subTo)
     }
 end
 
+-- Compute the true raw-material cost of 1 unit of itemID (expanding crafted intermediates recursively)
+local function EstimateEffectiveUnitCost(itemID, pMode, depth)
+    depth = depth or 0
+    local inter = INTERMEDIATE_RAW_RECIPES[itemID]
+    if inter and depth < 4 then
+        local total, miss = 0, 0
+        for _, rm in ipairs(inter.mats) do
+            local rp, rMiss = EstimateEffectiveUnitCost(rm.id, pMode, depth + 1)
+            total = total + (rp * (rm.qty or 1))
+            miss = miss + rMiss
+        end
+        return total, miss
+    end
+    local p = ns:GetReagentPrice(itemID, pMode)
+    if p and p > 0 then return p, 0 end
+    -- Unpriced AH reagent fallback
+    return 400, 1
+end
+
 -- Estimate standalone net cost of one scaled step (used by the DP shortest-path optimizer)
 local function EstimateStepStandaloneCost(scaled, pMode)
     local gross = 0
     local missing = 0
     for _, m in ipairs(scaled.mats) do
-        local p = ns:GetReagentPrice(m.id, pMode)
-        if p and p > 0 then
-            gross = gross + (p * m.qty)
-        else
-            missing = missing + 1
-            -- Penalize unpriced mats slightly so priced routes win cleanly when AH data exists
-            gross = gross + (250 * m.qty)
-        end
+        local uCost, mMiss = EstimateEffectiveUnitCost(m.id, pMode, 0)
+        gross = gross + (uCost * (m.qty or 1))
+        missing = missing + mMiss
     end
     local vendorBack = 0
-    if scaled.meta and not scaled.meta.inter then
+    if scaled.meta and not scaled.meta.inter and not scaled.meta.tool then
         vendorBack = GetOutputVendorUnitValue(scaled.meta) * scaled.qty
     end
     return math.max(0, gross - vendorBack), gross, vendorBack, missing
+end
+
+-- Estimate profession rank unlock + recipe trainer fees crossed in (fromS, toS]
+local function EstimateTrainerCosts(profName, fromS, toS, steps)
+    local rankFee = 0
+    local myProfs = ns:GetMyProfessions()
+    local curMax = myProfs[profName] and myProfs[profName].max or 0
+    local isSecondaryBook = (profName == "Cooking" or profName == "First Aid")
+    local jmThreshold = isSecondaryBook and 50 or 75
+
+    if fromS <= 1 and curMax < 75 then
+        rankFee = rankFee + 10 -- Apprentice (10c)
+    end
+    if toS > jmThreshold and fromS <= jmThreshold and curMax < 150 then
+        rankFee = rankFee + 500 -- Journeyman (5s)
+    end
+    if not isSecondaryBook and toS > 150 and fromS <= 150 and curMax < 225 then
+        rankFee = rankFee + 5000 -- Expert (50s; Cooking/FA use vendor books already in mats)
+    end
+    if not isSecondaryBook and toS > 225 and fromS <= 225 and curMax < 300 then
+        rankFee = rankFee + 50000 -- Artisan (5g; Cooking/FA use quests)
+    end
+
+    -- Per-unique-recipe trainer estimate (Classic tier averages)
+    local recipeFee = 0
+    local seenRecipes = {}
+    for _, st in ipairs(steps or {}) do
+        if not st.isPrepCraft and not st.isVendorTool then
+            local base = CleanStepBaseName(st.name)
+            local srcL = string.lower(st.source or "")
+            local isTrainer = srcL:find("trainer", 1, true) ~= nil
+            if isTrainer and not seenRecipes[base] then
+                seenRecipes[base] = true
+                local sk = st.origMin or st.min or 1
+                if sk < 75 then
+                    recipeFee = recipeFee + 150   -- ~1s 50c Apprentice recipe
+                elseif sk < 150 then
+                    recipeFee = recipeFee + 400   -- ~4s Journeyman recipe
+                elseif sk < 225 then
+                    recipeFee = recipeFee + 1200  -- ~12s Expert recipe
+                else
+                    recipeFee = recipeFee + 3500  -- ~35s Artisan recipe
+                end
+            end
+        end
+    end
+    return rankFee + recipeFee, rankFee, recipeFee
 end
 
 -- Gather candidate steps for a profession in [fromS, toS]
@@ -417,6 +546,23 @@ local function CollectCandidateSteps(profName, includeAlts)
     return out
 end
 
+-- Check which intermediate itemIDs are consumed by ANY step above skill toS in the full 1-300 guide
+local function BuildUsedAfterRangeMap(profName, toS)
+    local map = {}
+    if toS >= 300 then return map end
+    local guides = ns.CRAFTING_GUIDES or {}
+    for _, step in ipairs(guides[profName] or {}) do
+        if (step.min or 0) >= toS then
+            for _, m in ipairs(step.mats or {}) do
+                if m.id and INTERMEDIATE_RAW_RECIPES[m.id] then
+                    map[m.id] = true
+                end
+            end
+        end
+    end
+    return map
+end
+
 -- Solve the route [fromS -> toS] and compute exact netted Shopping List + Cost Breakdown
 local function BuildLevelingPlan(profName, fromS, toS, opts)
     opts = opts or {}
@@ -431,8 +577,9 @@ local function BuildLevelingPlan(profName, fromS, toS, opts)
         return {
             profName = profName, fromSkill = fromS, toSkill = toS,
             steps = {}, ahItems = {}, vendorItems = {},
-            grossCost = 0, ahCost = 0, vendorBuyCost = 0, vendorBack = 0, netCost = 0,
-            totalCrafts = 0, totalSec = 0, missingCount = 0, alreadyDone = true,
+            grossCost = 0, matsCost = 0, trainerCost = 0, trainerRankFee = 0, trainerRecipeFee = 0,
+            ahCost = 0, vendorBuyCost = 0, vendorBack = 0, netCost = 0,
+            totalCrafts = 0, totalSec = 0, missingCount = 0, ownedCount = 0, alreadyDone = true,
         }
     end
 
@@ -445,7 +592,7 @@ local function BuildLevelingPlan(profName, fromS, toS, opts)
             if cur >= toS then break end
             if step.max > cur and step.min <= cur then
                 local nextS = math.min(toS, step.max)
-                table.insert(chosenSteps, ScaleStepForRange(step, cur, nextS))
+                table.insert(chosenSteps, ScaleStepForRange(step, cur, nextS, false))
                 cur = nextS
             end
         end
@@ -455,7 +602,7 @@ local function BuildLevelingPlan(profName, fromS, toS, opts)
                 if step.max > cur and step.min < toS then
                     local nextS = math.min(toS, step.max)
                     if nextS > cur then
-                        table.insert(chosenSteps, ScaleStepForRange(step, cur, nextS))
+                        table.insert(chosenSteps, ScaleStepForRange(step, cur, nextS, false))
                         cur = nextS
                     end
                 end
@@ -473,9 +620,7 @@ local function BuildLevelingPlan(profName, fromS, toS, opts)
             local baseCost = dpCost[s]
             if baseCost then
                 for _, step in ipairs(cands) do
-                    -- Step is usable at skill s if s >= step.min and step.max > s
                     if s >= step.min and step.max > s then
-                        -- Evaluate jumping to min(toS, step.max) as well as any intermediate candidate start points inside (s, step.max)
                         local targets = { math.min(toS, step.max) }
                         for _, other in ipairs(cands) do
                             if other.min > s and other.min < math.min(toS, step.max) then
@@ -483,7 +628,7 @@ local function BuildLevelingPlan(profName, fromS, toS, opts)
                             end
                         end
                         for _, nxt in ipairs(targets) do
-                            local scaled = ScaleStepForRange(step, s, nxt)
+                            local scaled = ScaleStepForRange(step, s, nxt, true)
                             local stepNet = EstimateStepStandaloneCost(scaled, pMode)
                             local candTotal = baseCost + stepNet
                             if not dpCost[nxt] or candTotal < dpCost[nxt] then
@@ -497,7 +642,6 @@ local function BuildLevelingPlan(profName, fromS, toS, opts)
             end
         end
 
-        -- Backtrack from best reachable skill <= toS
         local endS = toS
         while endS > fromS and not dpCost[endS] do
             endS = endS - 1
@@ -513,21 +657,165 @@ local function BuildLevelingPlan(profName, fromS, toS, opts)
         end
     end
 
+    -- Check which outputs are consumed by LATER steps in chosenSteps
+    local function CountConsumedLater(stepList)
+        local consumed = {}
+        for idx, st in ipairs(stepList) do
+            if st.meta and st.meta.id then
+                local needLater = 0
+                for j = idx + 1, #stepList do
+                    for _, m in ipairs(stepList[j].mats or {}) do
+                        if m.id == st.meta.id then
+                            needLater = needLater + (m.qty or 0)
+                        end
+                    end
+                end
+                consumed[idx] = needLater
+            end
+        end
+        return consumed
+    end
+
+    -- Fix #3: In Cheapest mode, if an intermediate IS consumed later in chosenSteps, ensure full qty;
+    -- if NOT consumed later and step has skillQty, keep trimmed skillQty so we don't over-craft!
+    local consumedMap = CountConsumedLater(chosenSteps)
+    if rMode == "cheapest" then
+        for idx, st in ipairs(chosenSteps) do
+            if st.origStep and st.origStep.skillQty and (consumedMap[idx] or 0) > 0 then
+                chosenSteps[idx] = ScaleStepForRange(st.origStep, st.min, st.max, false)
+            end
+        end
+    end
+
+    -- Fix #8: Force-include any missing MANDATORY profession tools (checked against bags/bank!)
+    local requiredVendorTools = {}
+    local tools = MANDATORY_TOOLS[profName]
+    if tools then
+        for _, tool in ipairs(tools) do
+            if tool.reqSkill <= toS then
+                local ownsTool = ns:SafeGetItemCount(tool.id, true) > 0
+                local alreadyInRoute = false
+                for _, st in ipairs(chosenSteps) do
+                    if st.meta and st.meta.id == tool.id then
+                        alreadyInRoute = true
+                        st.isRequiredTool = true
+                        break
+                    end
+                end
+                if not ownsTool and not alreadyInRoute then
+                    if tool.isVendorTool then
+                        table.insert(requiredVendorTools, tool)
+                    elseif tool.mats and #tool.mats > 0 then
+                        local toolStep = {
+                            min = math.max(fromS, tool.reqSkill),
+                            max = math.max(fromS, tool.reqSkill),
+                            origMin = tool.reqSkill,
+                            origMax = tool.reqSkill,
+                            name = tool.name,
+                            source = tool.source,
+                            qty = 1,
+                            mats = tool.mats,
+                            isRequiredTool = true,
+                            meta = STEP_OUTPUT_META[tool.name] or { id = tool.id, qty = 1, vendor = 0, sec = 3.0, tool = true },
+                        }
+                        -- Insert right before the first step at or above tool.reqSkill
+                        local insertPos = #chosenSteps + 1
+                        for idx, st in ipairs(chosenSteps) do
+                            if (st.min or 0) >= tool.reqSkill then
+                                insertPos = idx
+                                break
+                            end
+                        end
+                        table.insert(chosenSteps, insertPos, toolStep)
+                    end
+                end
+            end
+        end
+    end
+
+    -- Fix #9: Expand any unproduced crafted intermediates into [Prep Craft] steps + raw base mats!
+    -- Simulate production pool forward so NO step ever asks to "buy" an uncrafted intermediate on AH
+    local expandedSteps = {}
+    local simPool = {}
+    local function EnsureIntermediateProduced(itemID, missingQty, atSkill, depth)
+        if missingQty <= 0 or depth > 3 then return end
+        local rec = INTERMEDIATE_RAW_RECIPES[itemID]
+        if not rec then return end
+        -- First ensure any sub-intermediates (e.g., Solid Blasting Powder inside Unstable Trigger)
+        local subMats = {}
+        for _, rm in ipairs(rec.mats) do
+            local needSub = (rm.qty or 1) * missingQty
+            if INTERMEDIATE_RAW_RECIPES[rm.id] then
+                local availSub = simPool[rm.id] or 0
+                if subOwned then availSub = availSub + ns:SafeGetItemCount(rm.id, true) end
+                if availSub < needSub then
+                    EnsureIntermediateProduced(rm.id, needSub - availSub, atSkill, depth + 1)
+                end
+            end
+            table.insert(subMats, { id = rm.id, name = rm.name, qty = needSub })
+        end
+        table.insert(expandedSteps, {
+            min = atSkill,
+            max = atSkill,
+            origMin = atSkill,
+            origMax = atSkill,
+            name = rec.name,
+            source = "Prep craft (from raw mats — used by next step)",
+            qty = missingQty,
+            mats = subMats,
+            isPrepCraft = true,
+            meta = STEP_OUTPUT_META[rec.name] or { id = itemID, qty = 1, vendor = 0, sec = rec.sec or 2.0, inter = true },
+        })
+        simPool[itemID] = (simPool[itemID] or 0) + missingQty
+    end
+
+    for _, st in ipairs(chosenSteps) do
+        for _, m in ipairs(st.mats or {}) do
+            if INTERMEDIATE_RAW_RECIPES[m.id] then
+                local needQty = m.qty or 1
+                local avail = simPool[m.id] or 0
+                if subOwned then avail = avail + ns:SafeGetItemCount(m.id, true) end
+                if avail < needQty then
+                    EnsureIntermediateProduced(m.id, needQty - avail, st.min or fromS, 0)
+                end
+                local take = math.min(needQty, simPool[m.id] or 0)
+                simPool[m.id] = (simPool[m.id] or 0) - take
+            end
+        end
+        table.insert(expandedSteps, st)
+        if st.meta and st.meta.id and st.meta.inter then
+            simPool[st.meta.id] = (simPool[st.meta.id] or 0) + ((st.meta.qty or 1) * (st.qty or 1))
+        end
+    end
+    chosenSteps = expandedSteps
+
+    -- Recompute consumed-later counts & post-range reuse (e.g. 150-300) for honest badges & sell-back!
+    consumedMap = CountConsumedLater(chosenSteps)
+    local usedAfterRange = BuildUsedAfterRangeMap(profName, toS)
+
     -- Now simulate execution in order so crafted intermediates are netted out cleanly (no double-counting!)
     local producedPool = {}  -- [itemID] = qty crafted by earlier steps in this range
-    local rawNeeded = {}     -- [itemID] = { id, name, qty }
+    local rawNeeded = {}     -- [itemID] = { id, name, qty, isRequiredTool }
     local rawOrder = {}
     local totalCrafts = 0
     local totalSec = 0
 
-    for _, st in ipairs(chosenSteps) do
+    -- Add any missing mandatory vendor tools (e.g. Blacksmith Hammer) first
+    for _, vt in ipairs(requiredVendorTools) do
+        if not rawNeeded[vt.id] then
+            rawNeeded[vt.id] = { id = vt.id, name = vt.name, qty = 1, isRequiredTool = true }
+            table.insert(rawOrder, vt.id)
+        end
+    end
+
+    for idx, st in ipairs(chosenSteps) do
         totalCrafts = totalCrafts + (st.qty or 0)
         local secEach = (st.meta and st.meta.sec) or 2.0
         st.estSec = secEach * (st.qty or 1)
         totalSec = totalSec + st.estSec
 
         local stepGross = 0
-        for _, m in ipairs(st.mats) do
+        for _, m in ipairs(st.mats or {}) do
             local needQty = m.qty or 1
             local fromPool = math.min(needQty, producedPool[m.id] or 0)
             if fromPool > 0 then
@@ -547,36 +835,51 @@ local function BuildLevelingPlan(profName, fromS, toS, opts)
 
         st.stepGross = stepGross
         st.stepVendorBack = 0
+        st.consumedLater = consumedMap[idx] or 0
+        st.holdForHigherTier = false
+        st.potentialVendorValue = 0
+
         if st.meta and st.meta.id then
             local outQty = (st.meta.qty or 1) * (st.qty or 1)
-            if st.meta.inter then
+            local unitVend = GetOutputVendorUnitValue(st.meta)
+            st.potentialVendorValue = unitVend * (st.qty or 1)
+            if st.isRequiredTool or st.meta.tool then
+                st.stepVendorBack = 0
+            elseif st.consumedLater > 0 then
                 producedPool[st.meta.id] = (producedPool[st.meta.id] or 0) + outQty
+                st.stepVendorBack = 0
+            elseif usedAfterRange[st.meta.id] then
+                -- Bank for higher tier (e.g. 150-300); do NOT overstate vendor sell-back!
+                st.holdForHigherTier = true
+                st.stepVendorBack = 0
             else
-                st.stepVendorBack = GetOutputVendorUnitValue(st.meta) * (st.qty or 1)
+                st.stepVendorBack = st.potentialVendorValue
             end
         end
         st.stepNet = math.max(0, st.stepGross - st.stepVendorBack)
     end
 
-    -- Any leftover unconsumed intermediates at the end of the range still vendor back!
+    -- Any leftover unconsumed intermediates that are NOT held for higher tiers still vendor back
     local leftoverInterVendor = 0
     for itemID, remQty in pairs(producedPool) do
-        if remQty > 0 then
+        if remQty > 0 and not usedAfterRange[itemID] then
             local sp = ns:SafeGetItemSellPrice(itemID)
             if sp > 0 then leftoverInterVendor = leftoverInterVendor + (sp * remQty) end
         end
     end
 
-    -- Build split Shopping List (Auction House vs Vendor) & totals
+    -- Build split Shopping List (Auction House vs Vendor) & totals with BOTH Vendor + AH prices
     local ahItems, vendorItems = {}, {}
-    local ahCost, vendorBuyCost, missingCount = 0, 0, 0
+    local ahCost, vendorBuyCost, missingCount, ownedCount = 0, 0, 0, 0
     for _, itemID in ipairs(rawOrder) do
         local rec = rawNeeded[itemID]
         local owned = ns:SafeGetItemCount(itemID, true)
+        if owned > 0 then ownedCount = ownedCount + 1 end
         local buyQty = subOwned and math.max(0, rec.qty - owned) or rec.qty
-        local safeQty = buyQty > 0 and math.ceil(buyQty * 1.10) or 0
-        local unitPrice, srcKind = ns:GetReagentPrice(itemID, pMode)
-        local isVendor = (srcKind == "vendor") or (ns.VENDOR_BUY_PRICES and ns.VENDOR_BUY_PRICES[itemID] ~= nil)
+        local safeQty = buyQty > 0 and (rec.isRequiredTool and buyQty or math.ceil(buyQty * 1.10)) or 0
+        local pBreak = ns.GetReagentPriceBreakdown and ns:GetReagentPriceBreakdown(itemID, pMode) or nil
+        local unitPrice = pBreak and pBreak.bestPrice or ns:GetReagentPrice(itemID, pMode)
+        local isVendor = (pBreak and pBreak.isVendor) or (ns.VENDOR_BUY_PRICES and ns.VENDOR_BUY_PRICES[itemID] ~= nil)
         if not unitPrice then
             missingCount = missingCount + 1
             ns:RequestItemData(itemID)
@@ -590,8 +893,12 @@ local function BuildLevelingPlan(profName, fromS, toS, opts)
             safeQty = safeQty,
             owned = owned,
             unitPrice = unitPrice,
+            vendorPrice = pBreak and pBreak.vendorPrice or nil,
+            ahPrice = pBreak and pBreak.ahPrice or nil,
+            limitedVendorPrice = pBreak and pBreak.limitedVendorPrice or nil,
             lineTotal = lineTotal,
             isVendor = isVendor,
+            isRequiredTool = rec.isRequiredTool,
         }
         if isVendor then
             vendorBuyCost = vendorBuyCost + lineTotal
@@ -607,6 +914,7 @@ local function BuildLevelingPlan(profName, fromS, toS, opts)
         return a.name < b.name
     end)
     table.sort(vendorItems, function(a, b)
+        if (a.isRequiredTool and 1 or 0) ~= (b.isRequiredTool and 1 or 0) then return a.isRequiredTool end
         if a.lineTotal ~= b.lineTotal then return a.lineTotal > b.lineTotal end
         return a.name < b.name
     end)
@@ -615,7 +923,9 @@ local function BuildLevelingPlan(profName, fromS, toS, opts)
     for _, st in ipairs(chosenSteps) do
         vendorBack = vendorBack + (st.stepVendorBack or 0)
     end
-    local grossCost = ahCost + vendorBuyCost
+    local trainerCost, trainerRankFee, trainerRecipeFee = EstimateTrainerCosts(profName, fromS, toS, chosenSteps)
+    local matsCost = ahCost + vendorBuyCost
+    local grossCost = matsCost + trainerCost
     local netCost = math.max(0, grossCost - vendorBack)
 
     return {
@@ -625,6 +935,10 @@ local function BuildLevelingPlan(profName, fromS, toS, opts)
         steps = chosenSteps,
         ahItems = ahItems,
         vendorItems = vendorItems,
+        matsCost = matsCost,
+        trainerCost = trainerCost,
+        trainerRankFee = trainerRankFee,
+        trainerRecipeFee = trainerRecipeFee,
         grossCost = grossCost,
         ahCost = ahCost,
         vendorBuyCost = vendorBuyCost,
@@ -633,6 +947,7 @@ local function BuildLevelingPlan(profName, fromS, toS, opts)
         totalCrafts = totalCrafts,
         totalSec = totalSec,
         missingCount = missingCount,
+        ownedCount = ownedCount,
         alreadyDone = false,
     }
 end
@@ -789,11 +1104,19 @@ RefreshLegacyUI = function()
     end
 
     -- Route & Price toggles
-    ns.UI:SetBackdropColors(modeCheapBtn, routeMode == "cheapest" and ns.UI.COLORS.active or ns.UI.COLORS.card, routeMode == "cheapest" and ns.UI.COLORS.gold or ns.UI.COLORS.borderSoft)
     ns.UI:SetBackdropColors(modeStdBtn,   routeMode == "standard" and ns.UI.COLORS.active or ns.UI.COLORS.card, routeMode == "standard" and ns.UI.COLORS.gold or ns.UI.COLORS.borderSoft)
+    ns.UI:SetBackdropColors(modeCheapBtn, routeMode == "cheapest" and ns.UI.COLORS.active or ns.UI.COLORS.card, routeMode == "cheapest" and ns.UI.COLORS.gold or ns.UI.COLORS.borderSoft)
     ns.UI:SetBackdropColors(priceMktBtn,  priceMode == "market"   and ns.UI.COLORS.active or ns.UI.COLORS.card, priceMode == "market"   and ns.UI.COLORS.gold or ns.UI.COLORS.borderSoft)
     ns.UI:SetBackdropColors(priceMinBtn,  priceMode == "min"      and ns.UI.COLORS.active or ns.UI.COLORS.card, priceMode == "min"      and ns.UI.COLORS.gold or ns.UI.COLORS.borderSoft)
-    if ownedCB then ownedCB:SetChecked(subtractOwned) end
+    if ownedCB then
+        if subtractOwned then
+            ns.UI:SetBackdropColors(ownedCB, { 0.14, 0.28, 0.14, 0.96 }, { 0.35, 0.78, 0.40, 0.98 })
+            ownedCB.txt:SetText("|cff44dd66[x]|r Subtract Bags/Bank")
+        else
+            ns.UI:SetBackdropColors(ownedCB, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft)
+            ownedCB.txt:SetText("|cff888888[ ]|r Subtract Bags/Bank")
+        end
+    end
 
     detailContainer:SetShown(viewMode == "DETAIL")
     compareContainer:SetShown(viewMode == "COMPARE")
@@ -816,10 +1139,11 @@ RefreshLegacyUI = function()
         kpiSubText:SetText("Select 225 or 300 above, or click 'Compare All' to check Legacy Point costs for other professions.")
     else
         kpiNetText:SetText("~ " .. ns:FormatMoney(plan.netCost))
-        local warnStr = plan.missingCount > 0 and string.format("   |cffff9933(%d item%s missing AH scan)|r", plan.missingCount, plan.missingCount == 1 and "" or "s") or ""
+        local warnStr = plan.missingCount > 0 and string.format("  |cffff9933(%d no AH)|r", plan.missingCount) or ""
+        local trainerStr = (plan.trainerCost and plan.trainerCost > 0) and ("  •  Trainer: ~" .. ns:FormatMoney(plan.trainerCost)) or ""
         kpiSubText:SetText(string.format(
-            "To buy about %s. A vendor pays about %s for what you make.%s",
-            ns:FormatMoney(plan.grossCost), ns:FormatMoney(plan.vendorBack), warnStr
+            "Mats: %s%s  •  Vendor back: -%s%s",
+            ns:FormatMoney(plan.matsCost or plan.grossCost), trainerStr, ns:FormatMoney(plan.vendorBack), warnStr
         ))
     end
     kpiCraftsText:SetText("about " .. tostring(plan.totalCrafts))
@@ -829,7 +1153,7 @@ RefreshLegacyUI = function()
 
     -- Left Panel: Route Steps
     routeHeaderText:SetText(string.format("Route: %s (%d to %d)  •  %s",
-        selectedProf, plan.fromSkill, plan.toSkill, routeMode == "cheapest" and "|cff44dd66Cheapest Path|r" or "|cffaaaaaaStandard Guide|r"))
+        selectedProf, plan.fromSkill, plan.toSkill, routeMode == "cheapest" and "|cff66bbffCheapest Alt|r" or "|cff44dd66Standard Guide|r"))
 
     for _, r in ipairs(routeRows) do r:Hide() end
     local y = 0
@@ -844,17 +1168,42 @@ RefreshLegacyUI = function()
                 local s = self._step
                 if not s then return end
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                GameTooltip:SetText(string.format("%s (%d -> %d)", s.name, s.min, s.max), 1, 0.85, 0.35)
+                local hdr = (s.min == s.max) and string.format("%s (at skill %d)", s.name, s.min) or string.format("%s (%d -> %d)", s.name, s.min, s.max)
+                GameTooltip:SetText(hdr, 1, 0.85, 0.35)
                 GameTooltip:AddLine("Source: " .. (ns.GetFactionSource and ns.GetFactionSource(s.source) or (s.source or "")), 0.7, 0.85, 1.0, true)
                 GameTooltip:AddLine(" ")
                 for _, m in ipairs(s.mats or {}) do
-                    local p = ns:GetReagentPrice(m.id, priceMode)
-                    local pStr = p and ns:FormatMoney(p * m.qty) or "no AH data"
-                    GameTooltip:AddLine(string.format("  • %dx %s (%s)", m.qty, m.name, pStr), 0.9, 0.9, 0.9)
+                    local pb = ns.GetReagentPriceBreakdown and ns:GetReagentPriceBreakdown(m.id, priceMode) or nil
+                    local owned = ns:SafeGetItemCount(m.id, true)
+                    local pStr
+                    if pb and pb.isVendor then
+                        pStr = "|cff44ddffVendor: " .. ns:FormatMoney(pb.vendorPrice * m.qty) .. "|r"
+                        if pb.ahPrice then
+                            pStr = pStr .. " |cffaaaaaa(AH: " .. ns:FormatMoney(pb.ahPrice * m.qty) .. ")|r"
+                        end
+                    elseif pb and pb.bestPrice then
+                        pStr = ns:FormatMoney(pb.bestPrice * m.qty)
+                    else
+                        pStr = "no AH data"
+                    end
+                    local ownStr = owned > 0 and ("  |cff44dd66[Have " .. owned .. "]|r") or ""
+                    GameTooltip:AddLine(string.format("  • %dx %s — %s%s", m.qty, m.name, pStr, ownStr), 0.9, 0.9, 0.9)
                 end
-                if s.stepVendorBack and s.stepVendorBack > 0 then
+                if s.isRequiredTool then
                     GameTooltip:AddLine(" ")
-                    GameTooltip:AddLine("Vendor sell-back: +" .. ns:FormatMoney(s.stepVendorBack), 0.3, 0.9, 0.4)
+                    GameTooltip:AddLine("Required crafting tool — keep in your bags!", 1, 0.82, 0.25)
+                elseif s.consumedLater and s.consumedLater > 0 then
+                    GameTooltip:AddLine(" ")
+                    GameTooltip:AddLine(string.format("Keep at least %d — reused by a later step in this route.", s.consumedLater), 0.55, 0.75, 1.0)
+                elseif s.holdForHigherTier then
+                    GameTooltip:AddLine(" ")
+                    GameTooltip:AddLine("Not used again in this range, but USED in higher tiers (150-300)!", 0.4, 0.9, 0.7)
+                    if s.potentialVendorValue and s.potentialVendorValue > 0 then
+                        GameTooltip:AddLine("If stopping permanently, vendors for: +" .. ns:FormatMoney(s.potentialVendorValue), 0.7, 0.7, 0.7)
+                    end
+                elseif s.stepVendorBack and s.stepVendorBack > 0 then
+                    GameTooltip:AddLine(" ")
+                    GameTooltip:AddLine("Safe to vendor for: +" .. ns:FormatMoney(s.stepVendorBack), 0.3, 0.9, 0.4)
                 end
                 GameTooltip:Show()
             end)
@@ -876,11 +1225,31 @@ RefreshLegacyUI = function()
         row._step = st
         local iconID = (st.meta and st.meta.id) or (st.mats[1] and st.mats[1].id)
         row.iconHolder.tex:SetTexture(iconID and ns:SafeGetItemIcon(iconID) or 134400)
-        local tag = st.legacyAlt and " |cff44dd66[Shortcut]|r" or (st.isAlt and " |cff66bbff[Alt]|r" or "")
+        local tag = ""
+        if st.isRequiredTool then
+            tag = " |cffffcc33[Required Tool]|r"
+        elseif st.isPrepCraft then
+            tag = " |cff66bbff[Prep Craft]|r"
+        elseif st.legacyAlt then
+            tag = " |cff44dd66[Shortcut]|r"
+        elseif st.isAlt then
+            tag = " |cff66bbff[Alt]|r"
+        end
         row.title:SetText(st.name .. tag)
-        row.sub:SetText(string.format("|cffe6c052%d to %d|r  •  ~%d crafts  •  %s", st.min, st.max, st.qty, FormatMinutes(st.estSec)))
+        local rangeTxt = (st.min == st.max) and string.format("at %d", st.min) or string.format("%d to %d", st.min, st.max)
+        row.sub:SetText(string.format("|cffe6c052%s|r  •  ~%d craft%s  •  %s", rangeTxt, st.qty, st.qty == 1 and "" or "s", FormatMinutes(st.estSec)))
         row.cost:SetText("~" .. ns:FormatMoney(st.stepNet))
-        row.back:SetText(st.stepVendorBack > 0 and ("-" .. ns:FormatMoney(st.stepVendorBack) .. " vend") or (st.meta and st.meta.inter and "|cff88aaffreused|r" or ""))
+        local backTxt = ""
+        if st.isRequiredTool then
+            backTxt = "|cffffcc33keep tool|r"
+        elseif st.consumedLater and st.consumedLater > 0 then
+            backTxt = string.format("|cff88aaffkeep %d (reused)|r", st.consumedLater)
+        elseif st.holdForHigherTier then
+            backTxt = string.format("|cff66ddaaHold %d+|r", plan.toSkill)
+        elseif st.stepVendorBack and st.stepVendorBack > 0 then
+            backTxt = "-" .. ns:FormatMoney(st.stepVendorBack) .. " vend"
+        end
+        row.back:SetText(backTxt)
 
         row:ClearAllPoints(); row:SetPoint("TOPLEFT", 0, -y)
         y = y + 45; row:Show()
@@ -889,18 +1258,19 @@ RefreshLegacyUI = function()
 
     -- Right Panel: Aggregated Shopping List (AH vs Vendor Split)
     local totalItemCount = #plan.ahItems + #plan.vendorItems
-    shopHeaderText:SetText(string.format("Shopping List (%d items)", totalItemCount))
+    local ownNote = (plan.ownedCount and plan.ownedCount > 0) and string.format(" |cff44dd66(%d in bags/bank)|r", plan.ownedCount) or ""
+    shopHeaderText:SetText(string.format("Shopping List (%d)%s", totalItemCount, ownNote))
     sendExactBtn:SetShown(totalItemCount > 0)
     sendSafeBtn:SetShown(totalItemCount > 0)
 
     local flatShop = {}
+    if #plan.vendorItems > 0 then
+        table.insert(flatShop, { isHeader = true, isVendorHdr = true, label = "Vendor Reagents — DO NOT BUY ON AH!", total = plan.vendorBuyCost })
+        for _, it in ipairs(plan.vendorItems) do table.insert(flatShop, it) end
+    end
     if #plan.ahItems > 0 then
         table.insert(flatShop, { isHeader = true, label = "Auction House", total = plan.ahCost })
         for _, it in ipairs(plan.ahItems) do table.insert(flatShop, it) end
-    end
-    if #plan.vendorItems > 0 then
-        table.insert(flatShop, { isHeader = true, label = "Vendor Reagents", total = plan.vendorBuyCost })
-        for _, it in ipairs(plan.vendorItems) do table.insert(flatShop, it) end
     end
 
     for _, r in ipairs(shopRows) do r:Hide() end
@@ -913,9 +1283,35 @@ RefreshLegacyUI = function()
             ns.UI:ApplyBackdrop(row, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
             row:EnableMouse(true)
             row:SetScript("OnEnter", function(self)
+                local entry = self._shopEntry
                 if self._itemID then
                     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                     pcall(GameTooltip.SetItemByID, GameTooltip, self._itemID)
+                    if entry then
+                        GameTooltip:AddLine(" ")
+                        local haveClr = (entry.owned >= entry.rawQty) and "|cff44dd66" or "|cffffffff"
+                        GameTooltip:AddLine(string.format("Bags + Bank: %s%d / %d needed|r  (Buy: %d)", haveClr, entry.owned or 0, entry.rawQty or entry.qty, entry.qty or 0), 0.9, 0.9, 0.9)
+                        if entry.isVendor and entry.vendorPrice then
+                            GameTooltip:AddLine("Vendor Price: " .. ns:FormatMoney(entry.vendorPrice) .. " each  (BUY FROM TRADE VENDOR!)", 0.25, 0.90, 1.0)
+                            if entry.ahPrice then
+                                local diff = entry.ahPrice - entry.vendorPrice
+                                if diff > 0 then
+                                    GameTooltip:AddLine(string.format("AH Price: %s each  |cffff5555(+%s markup — DO NOT BUY ON AH!)|r", ns:FormatMoney(entry.ahPrice), ns:FormatMoney(diff)), 1.0, 0.6, 0.4)
+                                else
+                                    GameTooltip:AddLine(string.format("AH Price: %s each  |cff44dd66(Cheaper than vendor right now!)|r", ns:FormatMoney(entry.ahPrice)), 0.4, 0.95, 0.5)
+                                end
+                            else
+                                GameTooltip:AddLine("AH Price: no scan (always check trade/profession vendor first!)", 0.7, 0.7, 0.7)
+                            end
+                        else
+                            if entry.ahPrice then
+                                GameTooltip:AddLine("AH Price: " .. ns:FormatMoney(entry.ahPrice) .. " each", 0.9, 0.85, 0.55)
+                            end
+                            if entry.limitedVendorPrice then
+                                GameTooltip:AddLine("Tip: Trade vendors occasionally stock limited qty for " .. ns:FormatMoney(entry.limitedVendorPrice) .. " ea.", 0.5, 0.9, 0.75, true)
+                            end
+                        end
+                    end
                     GameTooltip:Show()
                 end
             end)
@@ -935,10 +1331,16 @@ RefreshLegacyUI = function()
 
         if it.isHeader then
             row._itemID = nil
-            ns.UI:SetBackdropColors(row, ns.UI.COLORS.active, ns.UI.COLORS.gold)
+            row._shopEntry = nil
+            if it.isVendorHdr then
+                ns.UI:SetBackdropColors(row, { 0.08, 0.19, 0.24, 0.96 }, { 0.28, 0.78, 0.95, 0.95 })
+                row.name:SetText("|cff44ddff" .. it.label .. "|r")
+            else
+                ns.UI:SetBackdropColors(row, ns.UI.COLORS.active, ns.UI.COLORS.gold)
+                row.name:SetText("|cffe6c052" .. it.label .. "|r")
+            end
             row.icon:Hide()
-            row.name:ClearAllPoints(); row.name:SetPoint("LEFT", 8, 0); row.name:SetWidth(230)
-            row.name:SetText("|cffe6c052" .. it.label .. "|r")
+            row.name:ClearAllPoints(); row.name:SetPoint("LEFT", 8, 0); row.name:SetWidth(255)
             row.qty:SetText("")
             row.safe:SetText("")
             row.total:SetText(ns:FormatMoney(it.total))
@@ -947,13 +1349,18 @@ RefreshLegacyUI = function()
             sy = sy + 25; row:Show()
         else
             row._itemID = it.id
-            ns.UI:SetBackdropColors(row, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft)
+            row._shopEntry = it
+            ns.UI:SetBackdropColors(row, ns.UI.COLORS.card, it.isVendor and { 0.22, 0.55, 0.72, 0.85 } or ns.UI.COLORS.borderSoft)
             row.icon:Show(); row.icon:SetTexture(ns:SafeGetItemIcon(it.id))
             row.name:ClearAllPoints(); row.name:SetPoint("LEFT", 26, 0); row.name:SetWidth(160)
-            row.name:SetText(it.name)
-            row.qty:SetText(tostring(it.qty))
-            row.safe:SetText(tostring(it.safeQty))
-            if it.unitPrice then
+            local prefix = it.isRequiredTool and "|cffffcc33[Tool]|r " or (it.isVendor and "|cff44ddff[V]|r " or "")
+            local ownSuffix = (it.owned and it.owned > 0) and string.format(" |cff44dd66(%d)|r", it.owned) or ""
+            row.name:SetText(prefix .. it.name .. ownSuffix)
+            row.qty:SetText(it.qty == 0 and "|cff44dd660|r" or tostring(it.qty))
+            row.safe:SetText(it.safeQty == 0 and "|cff44dd660|r" or tostring(it.safeQty))
+            if it.qty == 0 then
+                row.total:SetText("|cff44dd66Owned|r")
+            elseif it.unitPrice then
                 row.total:SetText(ns:FormatMoney(it.lineTotal))
             else
                 row.total:SetText("|cffff9933No AH|r")
@@ -1091,20 +1498,42 @@ local function BuildLegacyPointsUI(host)
     end
 
     local pLbl = ctrlBar:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    pLbl:SetPoint("LEFT", prevLP, "RIGHT", 12, 0); pLbl:SetText("Path:")
-    modeCheapBtn = MakeToggle(ctrlBar, "Cheapest", 72, pLbl, function() routeMode = "cheapest"; RefreshLegacyUI() end)
-    modeStdBtn   = MakeToggle(ctrlBar, "Standard", 72, modeCheapBtn, function() routeMode = "standard"; RefreshLegacyUI() end)
+    pLbl:SetPoint("LEFT", prevLP, "RIGHT", 10, 0); pLbl:SetText("Path:")
+    modeStdBtn   = MakeToggle(ctrlBar, "Standard", 68, pLbl, function() routeMode = "standard"; RefreshLegacyUI() end)
+    modeCheapBtn = MakeToggle(ctrlBar, "Cheapest Alt", 80, modeStdBtn, function() routeMode = "cheapest"; RefreshLegacyUI() end)
+    modeStdBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText("Standard Guide (Recommended)", 0.3, 0.9, 0.4)
+        GameTooltip:AddLine("Follows the tried-and-true 1-300 leveling path with reliable skill-up progression.", 0.85, 0.85, 0.85, true)
+        GameTooltip:Show()
+    end)
+    modeStdBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    modeCheapBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText("Cheapest Alt (AH-Optimized)", 0.4, 0.78, 1.0)
+        GameTooltip:AddLine("Swaps in alternate recipes when live AH prices make them cheaper for your target range.", 0.85, 0.85, 0.85, true)
+        GameTooltip:Show()
+    end)
+    modeCheapBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     local prLbl = ctrlBar:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    prLbl:SetPoint("LEFT", modeStdBtn, "RIGHT", 12, 0); prLbl:SetText("Prices:")
-    priceMktBtn = MakeToggle(ctrlBar, "Market", 62, prLbl, function() priceMode = "market"; RefreshLegacyUI() end)
-    priceMinBtn = MakeToggle(ctrlBar, "Min Buyout", 76, priceMktBtn, function() priceMode = "min"; RefreshLegacyUI() end)
+    prLbl:SetPoint("LEFT", modeCheapBtn, "RIGHT", 10, 0); prLbl:SetText("Prices:")
+    priceMktBtn = MakeToggle(ctrlBar, "Market", 56, prLbl, function() priceMode = "market"; RefreshLegacyUI() end)
+    priceMinBtn = MakeToggle(ctrlBar, "Min", 42, priceMktBtn, function() priceMode = "min"; RefreshLegacyUI() end)
 
-    ownedCB = CreateFrame("CheckButton", nil, ctrlBar, "UICheckButtonTemplate")
-    ownedCB:SetSize(20, 20); ownedCB:SetPoint("LEFT", priceMinBtn, "RIGHT", 10, 0); ownedCB:SetChecked(subtractOwned)
-    local ownedLbl = ownedCB:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    ownedLbl:SetPoint("LEFT", ownedCB, "RIGHT", 2, 0); ownedLbl:SetText("Subtract bags/bank")
-    ownedCB:SetScript("OnClick", function(self) subtractOwned = self:GetChecked() and true or false; RefreshLegacyUI() end)
+    ownedCB = CreateFrame("Button", nil, ctrlBar, BackdropTemplateMixin and "BackdropTemplate")
+    ownedCB:SetSize(148, 22); ownedCB:SetPoint("LEFT", priceMinBtn, "RIGHT", 10, 0)
+    ns.UI:ApplyBackdrop(ownedCB, { 0.14, 0.28, 0.14, 0.96 }, { 0.35, 0.78, 0.40, 0.98 }, 6)
+    ownedCB.txt = ownedCB:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    ownedCB.txt:SetPoint("CENTER"); ownedCB.txt:SetText("|cff44dd66[x]|r Subtract Bags/Bank")
+    ownedCB:SetScript("OnClick", function() subtractOwned = not subtractOwned; RefreshLegacyUI() end)
+    ownedCB:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText("Subtract Bags & Bank", 0.3, 0.9, 0.4)
+        GameTooltip:AddLine("Automatically checks your bags and bank so you only buy what you still need.", 0.85, 0.85, 0.85, true)
+        GameTooltip:Show()
+    end)
+    ownedCB:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     -- =========================
     -- 1. DETAIL CONTAINER (Range Picker + KPI Card + Route & Shopping List Split)
@@ -1165,11 +1594,27 @@ local function BuildLegacyPointsUI(host)
     ns.UI:ApplyBackdrop(kpiCard, { 0.13, 0.11, 0.08, 0.96 }, ns.UI.COLORS.gold, 8)
 
     local kLbl = kpiCard:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    kLbl:SetPoint("TOPLEFT", 14, -8); kLbl:SetText("EXPECTED NET COST (AH BUY - VENDOR SELL-BACK)")
+    kLbl:SetPoint("TOPLEFT", 14, -8); kLbl:SetText("EXPECTED NET COST (MATS + TRAINER - VENDOR SELL-BACK)")
     kpiNetText = kpiCard:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
     kpiNetText:SetPoint("TOPLEFT", kLbl, "BOTTOMLEFT", 0, -4)
     kpiSubText = kpiCard:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    kpiSubText:SetPoint("BOTTOMLEFT", 14, 8); kpiSubText:SetWidth(540); kpiSubText:SetJustifyH("LEFT"); kpiSubText:SetWordWrap(false)
+    kpiSubText:SetPoint("BOTTOMLEFT", 14, 8); kpiSubText:SetWidth(545); kpiSubText:SetJustifyH("LEFT"); kpiSubText:SetWordWrap(false)
+
+    kpiCard:EnableMouse(true)
+    kpiCard:SetScript("OnEnter", function(self)
+        if not lastPlan or lastPlan.alreadyDone then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText("Cost & Time Breakdown", 1, 0.85, 0.35)
+        GameTooltip:AddLine("Auction House Mats: " .. ns:FormatMoney(lastPlan.ahCost or 0), 0.9, 0.9, 0.9)
+        GameTooltip:AddLine("Vendor Reagents (buy from NPC): " .. ns:FormatMoney(lastPlan.vendorBuyCost or 0), 0.3, 0.88, 1.0)
+        GameTooltip:AddLine(string.format("Est. Trainer Fees: ~%s (Ranks: %s, Recipes: ~%s)",
+            ns:FormatMoney(lastPlan.trainerCost or 0), ns:FormatMoney(lastPlan.trainerRankFee or 0), ns:FormatMoney(lastPlan.trainerRecipeFee or 0)), 0.95, 0.82, 0.45)
+        GameTooltip:AddLine("Est. Vendor Sell-Back: -" .. ns:FormatMoney(lastPlan.vendorBack or 0), 0.3, 0.9, 0.4)
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Cast Time Only: counts raw craft cast bars — excludes AH shopping, mailbox, trainer, and vendor travel.", 0.7, 0.7, 0.7, true)
+        GameTooltip:Show()
+    end)
+    kpiCard:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     local function MakeMetric(lbl, x)
         local l = kpiCard:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
@@ -1179,8 +1624,8 @@ local function BuildLegacyPointsUI(host)
         return v
     end
     kpiCraftsText = MakeMetric("CRAFTS", 565)
-    kpiTimeText   = MakeMetric("CRAFTING TIME", 650)
-    kpiStepsText  = MakeMetric("STEPS", 770)
+    kpiTimeText   = MakeMetric("CAST TIME ONLY", 648)
+    kpiStepsText  = MakeMetric("STEPS", 772)
     kpiSourceText = kpiCard:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
     kpiSourceText:SetPoint("BOTTOMRIGHT", -12, 8)
 
@@ -1212,8 +1657,19 @@ local function BuildLegacyPointsUI(host)
     sendSafeBtn:SetScript("OnClick", function()
         if not lastPlan then return end
         local batch = {}
-        for _, it in ipairs(lastPlan.ahItems) do if it.safeQty > 0 then table.insert(batch, { itemID = it.id, qty = it.safeQty }) end end
-        for _, it in ipairs(lastPlan.vendorItems) do if it.safeQty > 0 then table.insert(batch, { itemID = it.id, qty = it.safeQty }) end end
+        -- Send total target (rawQty) so ItemTracker's live bags+bank counter never double-subtracts!
+        for _, it in ipairs(lastPlan.vendorItems) do
+            if it.qty > 0 then
+                local tot = it.isRequiredTool and (it.rawQty or it.qty) or math.ceil((it.rawQty or it.qty) * 1.10)
+                table.insert(batch, { itemID = it.id, qty = tot })
+            end
+        end
+        for _, it in ipairs(lastPlan.ahItems) do
+            if it.qty > 0 then
+                local tot = math.ceil((it.rawQty or it.qty) * 1.10)
+                table.insert(batch, { itemID = it.id, qty = tot })
+            end
+        end
         local label = string.format("%s %d-%d (+10%%)", lastPlan.profName, lastPlan.fromSkill, lastPlan.toSkill)
         if ns.TrackItemsBatch then ns:TrackItemsBatch(batch, label) end
     end)
@@ -1225,8 +1681,13 @@ local function BuildLegacyPointsUI(host)
     sendExactBtn:SetScript("OnClick", function()
         if not lastPlan then return end
         local batch = {}
-        for _, it in ipairs(lastPlan.ahItems) do if it.qty > 0 then table.insert(batch, { itemID = it.id, qty = it.qty }) end end
-        for _, it in ipairs(lastPlan.vendorItems) do if it.qty > 0 then table.insert(batch, { itemID = it.id, qty = it.qty }) end end
+        -- Send total target (rawQty) so ItemTracker's live bags+bank counter never double-subtracts!
+        for _, it in ipairs(lastPlan.vendorItems) do
+            if it.qty > 0 then table.insert(batch, { itemID = it.id, qty = it.rawQty or it.qty }) end
+        end
+        for _, it in ipairs(lastPlan.ahItems) do
+            if it.qty > 0 then table.insert(batch, { itemID = it.id, qty = it.rawQty or it.qty }) end
+        end
         local label = string.format("%s %d-%d", lastPlan.profName, lastPlan.fromSkill, lastPlan.toSkill)
         if ns.TrackItemsBatch then ns:TrackItemsBatch(batch, label) end
     end)

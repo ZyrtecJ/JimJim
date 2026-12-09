@@ -75,19 +75,19 @@ local CRAFTING_GUIDES = {
         { min = 290, max = 300, name = "Imperial Plate Leggings (No Plans)", qty = 10, source = "Quest: Derotain Mudsipper (Tanaris, +60 Thorium Bar)", mats = { { id = 12359, name = "Thorium Bar", qty = 440 }, { id = 7910, name = "Star Ruby", qty = 20 } } },
     },
     ["Engineering"] = {
-        { min = 1,   max = 35,  name = "Rough Blasting Powder",   qty = 56, source = "ENG Apprentice Trainer (keep all 56)", mats = { { id = 2835, name = "Rough Stone", qty = 56 } } },
-        { min = 35,  max = 55,  name = "Handful of Copper Bolts", qty = 28, source = "ENG Apprentice Trainer (keep all 28)", mats = { { id = 2840, name = "Copper Bar", qty = 28 } } },
-        { min = 55,  max = 56,  name = "Arclight Spanner",        qty = 1,  source = "ENG Apprentice Trainer (keep tool)", mats = { { id = 2840, name = "Copper Bar", qty = 6 } } },
+        { min = 1,   max = 35,  name = "Rough Blasting Powder",   qty = 56, skillQty = 38, source = "ENG Apprentice Trainer (keep all 56 for Bombs)", mats = { { id = 2835, name = "Rough Stone", qty = 56 } } },
+        { min = 35,  max = 55,  name = "Handful of Copper Bolts", qty = 28, skillQty = 24, source = "ENG Apprentice Trainer (keep all 28 for Bombs)", mats = { { id = 2840, name = "Copper Bar", qty = 28 } } },
+        { min = 55,  max = 56,  name = "Arclight Spanner",        qty = 1,  source = "ENG Apprentice Trainer (required tool — keep!)", mats = { { id = 2840, name = "Copper Bar", qty = 6 } } },
         { min = 56,  max = 75,  name = "Rough Copper Bomb",       qty = 28, source = "ENG Apprentice Trainer (train Journeyman at 75)", mats = { { id = 2840, name = "Copper Bar", qty = 28 }, { id = 4359, name = "Handful of Copper Bolts", qty = 28 }, { id = 4357, name = "Rough Blasting Powder", qty = 56 }, { id = 2589, name = "Linen Cloth", qty = 28 } } },
-        { min = 75,  max = 95,  name = "Coarse Blasting Powder",  qty = 51, source = "ENG Journeyman Trainer (keep all 51)", mats = { { id = 2836, name = "Coarse Stone", qty = 51 } } },
-        { min = 95,  max = 100, name = "Coarse Dynamite",         qty = 17, source = "ENG Journeyman Trainer", mats = { { id = 4364, name = "Coarse Blasting Powder", qty = 51 }, { id = 2589, name = "Linen Cloth", qty = 17 } } },
-        { min = 100, max = 105, name = "Silver Contact",          qty = 5,  source = "ENG Journeyman Trainer", mats = { { id = 2842, name = "Silver Bar", qty = 5 } } },
-        { min = 100, max = 105, name = "Flying Tiger Goggles (Alt: no Silver)", qty = 5, source = "ENG Journeyman Trainer", mats = { { id = 2318, name = "Light Leather", qty = 30 }, { id = 818, name = "Tigerseye", qty = 10 } } },
-        { min = 105, max = 125, name = "Bronze Tube",             qty = 25, source = "ENG Journeyman Trainer (keep 10)", mats = { { id = 2841, name = "Bronze Bar", qty = 50 }, { id = 2880, name = "Weak Flux", qty = 25 } } },
-        { min = 125, max = 135, name = "Standard Scope",          qty = 10, source = "ENG Journeyman Trainer (or start Heavy Powder)", mats = { { id = 4371, name = "Bronze Tube", qty = 10 }, { id = 1206, name = "Moss Agate", qty = 10 } } },
-        { min = 135, max = 150, name = "Heavy Blasting Powder",   qty = 40, source = "ENG Journeyman Trainer (make 1st; keep 33)", mats = { { id = 2838, name = "Heavy Stone", qty = 40 } } },
-        { min = 135, max = 150, name = "Whirring Bronze Gizmo",   qty = 15, source = "ENG Journeyman Trainer (make 2nd; keep all 15)", mats = { { id = 2841, name = "Bronze Bar", qty = 30 }, { id = 2592, name = "Wool Cloth", qty = 15 } } },
-        { min = 150, max = 160, name = "Bronze Framework",        qty = 15, source = "ENG Expert Trainer (keep all 15)", mats = { { id = 2841, name = "Bronze Bar", qty = 30 }, { id = 2319, name = "Medium Leather", qty = 15 }, { id = 2592, name = "Wool Cloth", qty = 15 } } },
+        { min = 75,  max = 90,  name = "Coarse Blasting Powder",  qty = 45, skillQty = 22, source = "ENG Journeyman Trainer (keep for Coarse Dynamite)", mats = { { id = 2836, name = "Coarse Stone", qty = 45 } } },
+        { min = 90,  max = 95,  name = "Coarse Dynamite",         qty = 15, source = "ENG Journeyman Trainer", mats = { { id = 4364, name = "Coarse Blasting Powder", qty = 45 }, { id = 2589, name = "Linen Cloth", qty = 15 } } },
+        { min = 95,  max = 105, name = "Silver Contact",          qty = 14, source = "ENG Journeyman Trainer (unlocks at 90)", mats = { { id = 2842, name = "Silver Bar", qty = 14 } } },
+        { min = 100, max = 105, name = "Flying Tiger Goggles (Alt: no Silver)", qty = 5, source = "ENG Journeyman Trainer (needs Arclight Spanner)", mats = { { id = 2318, name = "Light Leather", qty = 30 }, { id = 818, name = "Tigerseye", qty = 10 } } },
+        { min = 105, max = 125, name = "Bronze Tube",             qty = 30, source = "ENG Journeyman Trainer (Weak Flux = Vendor!)", mats = { { id = 2841, name = "Bronze Bar", qty = 60 }, { id = 2880, name = "Weak Flux", qty = 30 } } },
+        { min = 125, max = 135, name = "Heavy Blasting Powder",   qty = 33, skillQty = 15, source = "ENG Journeyman Trainer (keep 33 for 150-300!)", mats = { { id = 2838, name = "Heavy Stone", qty = 33 } } },
+        { min = 125, max = 135, name = "Standard Scope (Alt: uses Bronze Tubes)", qty = 10, source = "ENG Journeyman Trainer", mats = { { id = 4371, name = "Bronze Tube", qty = 10 }, { id = 1206, name = "Moss Agate", qty = 10 } } },
+        { min = 135, max = 145, name = "Whirring Bronze Gizmo",   qty = 15, source = "ENG Journeyman Trainer (keep all 15 for Explosive Sheep)", mats = { { id = 2841, name = "Bronze Bar", qty = 30 }, { id = 2592, name = "Wool Cloth", qty = 15 } } },
+        { min = 145, max = 160, name = "Bronze Framework",        qty = 15, source = "ENG Journeyman Trainer (orange 145-160; keep all 15)", mats = { { id = 2841, name = "Bronze Bar", qty = 30 }, { id = 2319, name = "Medium Leather", qty = 15 }, { id = 2592, name = "Wool Cloth", qty = 15 } } },
         { min = 160, max = 175, name = "Explosive Sheep",         qty = 15, source = "ENG Expert Trainer (keep 5 for Goblin Eng)", mats = { { id = 4377, name = "Heavy Blasting Powder", qty = 30 }, { id = 4375, name = "Whirring Bronze Gizmo", qty = 15 }, { id = 4382, name = "Bronze Framework", qty = 15 }, { id = 2592, name = "Wool Cloth", qty = 30 } } },
         { min = 175, max = 193, name = "Solid Blasting Powder",   qty = 61, source = "ENG Expert Trainer (keep all 61)", mats = { { id = 7912, name = "Solid Stone", qty = 122 } } },
         { min = 193, max = 195, name = "Gyromatic Micro-Adjustor",qty = 1,  source = "ENG Expert Trainer (make 1st; keep tool)", mats = { { id = 3859, name = "Steel Bar", qty = 4 } } },
@@ -1092,12 +1092,17 @@ local function RefreshCraftingView()
         local qtyLabel = isPartial and string.format("~x%d left |cff888888(full: %d)|r", adjQty, displayStep.qty) or string.format("x%d", adjQty)
         craftingView.stepTitle:SetText(string.format("%s: |cffe6c052%s|r %s   |cff888888(%s)|r", stepRangeText, displayStep.name, qtyLabel, GetFactionSource(displayStep.source)))
         local matParts = {}
+        local hasVendorMat = false
         for _, m in ipairs(adjMats or {}) do
             local have = SafeGetItemCount(m.id)
             local mIcon = ns.UI.FormatInlineIcon and ns.UI:FormatInlineIcon(SafeGetItemIcon(m.id), 14) or ""
-            table.insert(matParts, string.format("%s %s%s %d/%d|r", mIcon, have >= m.qty and "|cff44dd66" or "|cffffffff", m.name, have, m.qty))
+            local isVend = ns.VENDOR_BUY_PRICES and ns.VENDOR_BUY_PRICES[m.id] ~= nil
+            if isVend then hasVendorMat = true end
+            local vendTag = isVend and " |cff44ddff[Vendor]|r" or ""
+            table.insert(matParts, string.format("%s %s%s %d/%d|r%s", mIcon, have >= m.qty and "|cff44dd66" or "|cffffffff", m.name, have, m.qty, vendTag))
         end
-        craftingView.matsText:SetText(#matParts > 0 and ("Materials:  " .. table.concat(matParts, "   •   ")) or "Materials:  |cff888888None (Quest / Milestone)|r")
+        local matPrefix = hasVendorMat and "Materials (bags+bank):  " or "Materials (bags+bank):  "
+        craftingView.matsText:SetText(#matParts > 0 and (matPrefix .. table.concat(matParts, "   •   ")) or "Materials:  |cff888888None (Quest / Milestone)|r")
         craftingView.shopBtn:SetShown(adjMats and #adjMats > 0)
         craftingView.shopBtn:SetScript("OnClick", function()
             if ns.TrackItemsBatch then
@@ -1180,6 +1185,9 @@ local function RefreshCraftingView()
             r.shopBtn:SetScript("OnClick", function()
                 if ns.TrackItemsBatch then ns:TrackItemsBatch(rec.mats, rec.name) end
             end)
+            r.openBtn._profName = rec.prof
+            r.openBtn._recipeID = rec.recipeID
+            if ns.BindProfessionOpenOverlay then ns:BindProfessionOpenOverlay(r.openBtn) end
             r.openBtn:SetScript("OnClick", function()
                 if ns.OpenProfessionWindow then ns:OpenProfessionWindow(rec.prof, rec.recipeID) end
             end)
@@ -1243,7 +1251,25 @@ local function RefreshCraftingView()
                 GameTooltip:AddLine("Source: " .. GetFactionSource(st.source), 0.7, 0.85, 1.0)
                 for _, m in ipairs(rMats) do
                     local mIc = ns.UI.FormatInlineIcon and ns.UI:FormatInlineIcon(SafeGetItemIcon(m.id), 14) or ""
-                    GameTooltip:AddLine(string.format("  %s %s x%d (Have %d)", mIc, m.name, m.qty, SafeGetItemCount(m.id)), 0.9, 0.9, 0.9)
+                    local have = SafeGetItemCount(m.id)
+                    local needMore = math.max(0, (m.qty or 1) - have)
+                    local pInfo = ns.GetReagentPriceBreakdown and ns:GetReagentPriceBreakdown(m.id, "market") or nil
+                    local extra = ""
+                    if pInfo and pInfo.isVendor then
+                        extra = "  |cff44ddff[VENDOR: " .. ns:FormatMoney(pInfo.vendorPrice) .. " ea"
+                        if pInfo.ahPrice and pInfo.ahPrice > pInfo.vendorPrice then
+                            extra = extra .. " vs AH " .. ns:FormatMoney(pInfo.ahPrice) .. " - DO NOT BUY ON AH!]|r"
+                        elseif pInfo.ahPrice then
+                            extra = extra .. " | AH " .. ns:FormatMoney(pInfo.ahPrice) .. "]|r"
+                        else
+                            extra = extra .. " - Buy from trade vendor]|r"
+                        end
+                    elseif pInfo and pInfo.limitedVendorPrice then
+                        extra = "  |cff88ccaa(Limited vendor stock: " .. ns:FormatMoney(pInfo.limitedVendorPrice) .. ")|r"
+                    end
+                    local countClr = (needMore == 0) and "|cff44dd66" or "|cffffffff"
+                    GameTooltip:AddLine(string.format("  %s %s%s x%d|r  (Have %d%s)%s",
+                        mIc, countClr, m.name, m.qty, have, needMore > 0 and (", need " .. needMore) or " - Ready!", extra), 0.9, 0.9, 0.9)
                 end
                 GameTooltip:AddLine(" ")
                 GameTooltip:AddLine("Click: Select step & materials", 0.8, 0.8, 0.8)
@@ -1707,7 +1733,7 @@ local function BuildProfessionsTab(parent)
     craftingView.trainersTabBtn.txt = craftingView.trainersTabBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); craftingView.trainersTabBtn.txt:SetPoint("CENTER"); craftingView.trainersTabBtn.txt:SetText("Trainers")
     craftingView.trainersTabBtn:SetScript("OnClick", function() craftInnerTab = "TRAINERS"; RefreshCraftingView() end)
 
-    -- Normal (non-secure) button using C_TradeSkillUI.OpenTradeSkill so JimJimMainFrame is NEVER combat-locked!
+    -- Non-secure base button + UIParent-parented secure spell overlay (keeps JimJimMainFrame 100% combat-closable!)
     craftingView.openProfBtn = CreateFrame("Button", nil, craftingView, BackdropTemplateMixin and "BackdropTemplate")
     craftingView.openProfBtn:SetSize(124, 24); craftingView.openProfBtn:SetPoint("TOPRIGHT", -12, -96)
     ns.UI:ApplyBackdrop(craftingView.openProfBtn, { 0.14, 0.22, 0.32, 0.95 }, { 0.35, 0.60, 0.92, 0.95 }, 8)
@@ -1717,6 +1743,7 @@ local function BuildProfessionsTab(parent)
             ns:OpenProfessionWindow(self._profName)
         end
     end)
+    if ns.BindProfessionOpenOverlay then ns:BindProfessionOpenOverlay(craftingView.openProfBtn) end
 
     craftingView.costBtn = CreateFrame("Button", nil, craftingView, BackdropTemplateMixin and "BackdropTemplate")
     craftingView.costBtn:SetSize(140, 24); craftingView.costBtn:SetPoint("RIGHT", craftingView.openProfBtn, "LEFT", -6, 0)
