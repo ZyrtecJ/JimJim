@@ -180,7 +180,7 @@ local function EnsureProfSecureOverlay()
     if profSecureOverlay then return profSecureOverlay end
     local ov = CreateFrame("Button", "JimJimProfSecureOverlay", UIParent, "SecureActionButtonTemplate")
     ov:SetFrameStrata("FULLSCREEN_DIALOG")
-    ov:RegisterForClicks("AnyUp")
+    ov:RegisterForClicks("AnyDown", "AnyUp")
     ov:SetAttribute("type", "spell")
     ov:Hide()
 
