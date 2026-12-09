@@ -675,10 +675,21 @@ local function StopKeyCapture()
     end
 end
 
-local function UpdateFishKeyBinding()
+local isReapplyingBind = false
+
+local function UpdateFishKeyBinding(force)
     if InCombatLockdown and InCombatLockdown() then return end
     if not keyOwner then
         keyOwner = CreateFrame("Frame", "JimJimAnglerKeyOwner", UIParent)
+    end
+
+    -- Self-heal stale channeling state (e.g. after zone transfer, mount, or silent interrupt)
+    if isChannelingFishing then
+        local chName = UnitChannelInfo and UnitChannelInfo("player")
+        if not chName then
+            isChannelingFishing = false
+            force = true
+        end
     end
 
     local db = GetDB()
@@ -687,10 +698,11 @@ local function UpdateFishKeyBinding()
                        and widgetFrame and widgetFrame:IsShown()
     local wantMode = shouldBind and (isChannelingFishing and "INTERACT" or "CAST") or "NONE"
 
-    if wantMode == lastBindMode and key == lastBindKey then return end
+    if (not force) and wantMode == lastBindMode and key == lastBindKey then return end
     lastBindMode = wantMode
     lastBindKey = key
 
+    isReapplyingBind = true
     ClearOverrideBindings(keyOwner)
     if wantMode == "INTERACT" then
         if JimJimDB and JimJimDB.anglerSavedSoftInteract == nil then
@@ -703,10 +715,16 @@ local function UpdateFishKeyBinding()
             JimJimDB.anglerSavedSoftInteract = SafeGetCVar("SoftTargetInteract")
             SafeSetCVar("SoftTargetInteract", "3")
         end
-        SetOverrideBindingSpell(keyOwner, true, key, GetFishingSpellName())
+        local spellName = GetFishingSpellName()
+        if castBtn then
+            castBtn:SetAttribute("type", "spell")
+            castBtn:SetAttribute("spell", spellName)
+        end
+        SetOverrideBindingSpell(keyOwner, true, key, spellName)
     else
         RestoreSoftInteractCVar()
     end
+    isReapplyingBind = false
 end
 
 -- =========================
@@ -827,7 +845,7 @@ local function CreateFishingWidget()
     castBtn = CreateFrame("Button", "JimJimAnglerCastBtn", f, "SecureActionButtonTemplate,BackdropTemplate")
     castBtn:SetSize(64, 26)
     castBtn:SetPoint("TOPLEFT", 10, -34)
-    castBtn:RegisterForClicks("AnyDown", "AnyUp")
+    castBtn:RegisterForClicks("AnyUp")
     castBtn:SetAttribute("type", "spell")
     castBtn:SetAttribute("spell", GetFishingSpellName())
     ns.UI:ApplyBackdrop(castBtn, { 0.14, 0.24, 0.34, 0.95 }, { 0.35, 0.65, 0.95, 0.95 }, 8)
@@ -838,7 +856,7 @@ local function CreateFishingWidget()
     lureBtn = CreateFrame("Button", "JimJimAnglerLureBtn", f, "SecureActionButtonTemplate,BackdropTemplate")
     lureBtn:SetSize(74, 26)
     lureBtn:SetPoint("LEFT", castBtn, "RIGHT", 5, 0)
-    lureBtn:RegisterForClicks("AnyDown", "AnyUp")
+    lureBtn:RegisterForClicks("AnyUp")
     ns.UI:ApplyBackdrop(lureBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
     lureBtn.lbl = lureBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     lureBtn.lbl:SetPoint("CENTER")
@@ -1014,8 +1032,12 @@ local function CreateFishingWidget()
             end
         end
         EnableLouderSplash(false)
+        UpdateFishKeyBinding(true)
         RefreshWidget()
-        C_Timer.After(0.35, RefreshWidget)
+        C_Timer.After(0.35, function()
+            UpdateFishKeyBinding(true)
+            RefreshWidget()
+        end)
     end)
     f:SetScript("OnHide", function()
         StopKeyCapture()
@@ -1605,16 +1627,19 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
             RefreshWidget()
         end
 
-    elseif event == "UNIT_SPELLCAST_CHANNEL_STOP" then
+    elseif event == "UNIT_SPELLCAST_CHANNEL_STOP" or event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_FAILED" then
         if arg1 ~= "player" then return end
         if isChannelingFishing then
-            isChannelingFishing = false
-            Angler._lastChannelEndStamp = GetTime()
-            if Angler._lastCastStamp then
-                db.lifetime.time = (db.lifetime.time or 0) + math.max(0, GetTime() - Angler._lastCastStamp)
-                Angler._lastCastStamp = nil
+            local stillChanneling = UnitChannelInfo and UnitChannelInfo("player")
+            if event == "UNIT_SPELLCAST_CHANNEL_STOP" or not stillChanneling then
+                isChannelingFishing = false
+                Angler._lastChannelEndStamp = GetTime()
+                if Angler._lastCastStamp then
+                    db.lifetime.time = (db.lifetime.time or 0) + math.max(0, GetTime() - Angler._lastCastStamp)
+                    Angler._lastCastStamp = nil
+                end
+                UpdateFishKeyBinding(true)
             end
-            UpdateFishKeyBinding()
         end
 
     elseif event == "LOOT_OPENED" then
@@ -1682,9 +1707,27 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
             RefreshAnglerUI()
         end
 
-    elseif event == "ZONE_CHANGED_NEW_AREA" or event == "ZONE_CHANGED" then
+    elseif event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" or event == "ZONE_CHANGED" then
+        if event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
+            if isChannelingFishing and not (UnitChannelInfo and UnitChannelInfo("player")) then
+                isChannelingFishing = false
+            end
+            UpdateFishKeyBinding(true)
+            if C_Timer and C_Timer.After then
+                C_Timer.After(0.5, function() UpdateFishKeyBinding(true) end)
+            end
+        end
         RefreshWidget()
         RefreshAnglerUI()
+
+    elseif event == "UPDATE_BINDINGS" then
+        if (not isReapplyingBind) and widgetFrame and widgetFrame:IsShown() then
+            if C_Timer and C_Timer.After then
+                C_Timer.After(0.05, function() UpdateFishKeyBinding(true) end)
+            else
+                UpdateFishKeyBinding(true)
+            end
+        end
 
     elseif event == "PLAYER_EQUIPMENT_CHANGED" then
         AutoSaveGearByState(arg1)
@@ -1696,6 +1739,7 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
                 f:Raise()
             end
             EnableLouderSplash(false)
+            UpdateFishKeyBinding(true)
         elseif not poleOn and not isAutoSwapping then
             RestoreSplashAudio()
         end
@@ -1752,12 +1796,16 @@ function Angler:OnEnable()
     ev:RegisterEvent("UNIT_SPELLCAST_CHANNEL_START")
     ev:RegisterEvent("UNIT_SPELLCAST_START")
     ev:RegisterEvent("UNIT_SPELLCAST_CHANNEL_STOP")
+    ev:RegisterEvent("UNIT_SPELLCAST_INTERRUPTED")
+    ev:RegisterEvent("UNIT_SPELLCAST_FAILED")
     ev:RegisterEvent("LOOT_OPENED")
     ev:RegisterEvent("LOOT_CLOSED")
     ev:RegisterEvent("CHAT_MSG_LOOT")
     ev:RegisterEvent("CHAT_MSG_SKILL")
+    ev:RegisterEvent("PLAYER_ENTERING_WORLD")
     ev:RegisterEvent("ZONE_CHANGED_NEW_AREA")
     ev:RegisterEvent("ZONE_CHANGED")
+    ev:RegisterEvent("UPDATE_BINDINGS")
     ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
     ev:RegisterEvent("PLAYER_REGEN_DISABLED")
     ev:RegisterEvent("PLAYER_REGEN_ENABLED")
