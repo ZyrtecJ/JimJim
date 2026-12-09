@@ -138,7 +138,17 @@ local function RowDelClick(self)
 end
 
 local function RowMainClick(self)
-    if self._displayName then TrySearchAuctionHouse(self._displayName) end
+    if not self._displayName then return end
+    local e = self._entry
+    local vPrice = e and ns.VENDOR_BUY_PRICES and ns.VENDOR_BUY_PRICES[e.itemID]
+    if vPrice and not IsShiftKeyDown() then
+        local ahP = ns.GetMarketPrice and ns:GetMarketPrice(e.itemID) or nil
+        local ahNote = (ahP and ahP > vPrice) and string.format(" (AH is %s — +%s markup!)", ns:FormatMoney(ahP), ns:FormatMoney(ahP - vPrice)) or ""
+        ns:Print(string.format("|cff44ddff[Vendor Item]|r |cffe6c052%s|r is sold by profession/trade vendors for %s%s. Do NOT overpay on the AH! |cffaaaaaa(Shift+Click to search AH anyway)|r",
+            self._displayName, ns:FormatMoney(vPrice), ahNote))
+        return
+    end
+    TrySearchAuctionHouse(self._displayName)
 end
 
 local function RowMainEnter(self)
@@ -152,9 +162,40 @@ local function RowMainEnter(self)
     end
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine("Shopping List Goal: " .. (self._groupName or "Custom Items"), 0.90, 0.75, 0.32)
+
+    local inBags = SafeGetItemCount(e.itemID, false)
+    local withBank = SafeGetItemCount(e.itemID, true)
+    local inBank = math.max(0, withBank - inBags)
+    local target = math.max(1, tonumber(e.target) or 1)
+    local incBank = (JimJimCharDB and JimJimCharDB.trackerIncludeBank ~= false)
+    local have = incBank and withBank or inBags
+    local stillNeed = math.max(0, target - have)
+    GameTooltip:AddLine(string.format("Owned: %d in bags, %d in bank  (%s)", inBags, inBank, stillNeed > 0 and ("need " .. stillNeed .. " more") or "Complete!"), 0.85, 0.92, 0.85)
+
+    local pb = ns.GetReagentPriceBreakdown and ns:GetReagentPriceBreakdown(e.itemID, "market") or nil
+    if pb and pb.isVendor and pb.vendorPrice then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("VENDOR ITEM: " .. ns:FormatMoney(pb.vendorPrice) .. " each — BUY FROM TRADE VENDOR!", 0.25, 0.90, 1.0)
+        if pb.ahPrice then
+            local diff = pb.ahPrice - pb.vendorPrice
+            if diff > 0 then
+                GameTooltip:AddLine(string.format("AH Price: %s each  |cffff5555(+%s markup — DO NOT BUY ON AH!)|r", ns:FormatMoney(pb.ahPrice), ns:FormatMoney(diff)), 1.0, 0.6, 0.4)
+            else
+                GameTooltip:AddLine(string.format("AH Price: %s each  |cff44dd66(Cheaper than vendor right now!)|r", ns:FormatMoney(pb.ahPrice)), 0.4, 0.95, 0.5)
+            end
+        end
+    elseif pb and pb.limitedVendorPrice then
+        GameTooltip:AddLine("Tip: Trade vendors occasionally stock limited qty for " .. ns:FormatMoney(pb.limitedVendorPrice) .. " ea.", 0.5, 0.9, 0.75, true)
+    end
+
+    GameTooltip:AddLine(" ")
     GameTooltip:AddLine("Shift+Click +/- buttons to adjust by 5", 0.65, 0.65, 0.65)
     if (AuctionFrameBrowse and AuctionFrameBrowse:IsShown()) or (AuctionHouseFrame and AuctionHouseFrame:IsShown()) then
-        GameTooltip:AddLine("Left-Click: Search on Auction House", 0.3, 0.9, 0.4)
+        if pb and pb.isVendor then
+            GameTooltip:AddLine("Shift+Click row: Search AH anyway", 0.7, 0.7, 0.7)
+        else
+            GameTooltip:AddLine("Left-Click: Search on Auction House", 0.3, 0.9, 0.4)
+        end
     end
     GameTooltip:Show()
 end
@@ -168,7 +209,7 @@ RefreshTracker = function()
 
     JimJimCharDB.trackedItems = JimJimCharDB.trackedItems or {}
     local list = JimJimCharDB.trackedItems
-    local includeBank = JimJimCharDB.trackerIncludeBank == true
+    local includeBank = JimJimCharDB.trackerIncludeBank ~= false
 
     for _, g in ipairs(groupPool) do g:Hide() end
     for _, r in ipairs(rowPool) do r:Hide() end
@@ -258,7 +299,9 @@ RefreshTracker = function()
                 local have = SafeGetItemCount(entry.itemID, includeBank)
                 local target = math.max(1, tonumber(entry.target) or 1)
                 local done = have >= target
+                local isVendorItem = ns.VENDOR_BUY_PRICES and ns.VENDOR_BUY_PRICES[entry.itemID] ~= nil
 
+                ns.UI:SetBackdropColors(row, ns.UI.COLORS.card, isVendorItem and { 0.22, 0.60, 0.78, 0.92 } or ns.UI.COLORS.borderSoft)
                 row.iconHolder.tex:SetTexture(itemTex or SafeGetItemIcon(entry.itemID))
                 local display = itemName or COMMON_ITEMS[entry.itemID] or ("Item #" .. entry.itemID)
                 if quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality] then
@@ -266,7 +309,7 @@ RefreshTracker = function()
                 else
                     row.name:SetTextColor(0.95, 0.95, 0.95)
                 end
-                row.name:SetText(display)
+                row.name:SetText((isVendorItem and "|cff44ddff[Vendor]|r " or "") .. display)
                 row.count:SetText(string.format("%s%d / %d|r", done and "|cff44dd66" or "|cffffffff", have, target))
                 row.bar:SetMinMaxValues(0, target); row.bar:SetValue(math.min(have, target))
                 row.bar:SetStatusBarColor(done and 0.25 or 0.85, done and 0.82 or 0.65, done and 0.35 or 0.20)
@@ -349,7 +392,7 @@ local function CreateTrackerFrame()
     clearDoneBtn:SetScript("OnClick", function()
         local list = JimJimCharDB and JimJimCharDB.trackedItems
         if not list then return end
-        local incBank = JimJimCharDB.trackerIncludeBank == true
+        local incBank = JimJimCharDB.trackerIncludeBank ~= false
         for i = #list, 1, -1 do
             local e = list[i]
             if SafeGetItemCount(e.itemID, incBank) >= math.max(1, tonumber(e.target) or 1) then
@@ -438,8 +481,8 @@ local function CreateTrackerFrame()
     ItemTracker._emptyLabel = emptyLbl
 
     local bankCB = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
-    bankCB:SetSize(20, 20); bankCB:SetPoint("BOTTOMLEFT", 10, 6); bankCB:SetChecked(JimJimCharDB.trackerIncludeBank == true)
-    local bankLbl = bankCB:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); bankLbl:SetPoint("LEFT", bankCB, "RIGHT", 4, 0); bankLbl:SetText("Include bank")
+    bankCB:SetSize(20, 20); bankCB:SetPoint("BOTTOMLEFT", 10, 6); bankCB:SetChecked(JimJimCharDB.trackerIncludeBank ~= false)
+    local bankLbl = bankCB:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); bankLbl:SetPoint("LEFT", bankCB, "RIGHT", 4, 0); bankLbl:SetText("Include bank (bags + bank)")
     bankCB:SetScript("OnClick", function(self) JimJimCharDB.trackerIncludeBank = self:GetChecked() and true or false; RefreshTracker() end)
 
     f:SetScript("OnShow", function()
@@ -581,6 +624,7 @@ end)
 
 function ItemTracker:OnEnable()
     JimJimCharDB.trackedItems = JimJimCharDB.trackedItems or {}
+    if JimJimCharDB.trackerIncludeBank == nil then JimJimCharDB.trackerIncludeBank = true end
     cachedCandidates = nil
     bagListener:RegisterEvent("BAG_UPDATE_DELAYED")
     bagListener:RegisterEvent("PLAYERBANKSLOTS_CHANGED")
