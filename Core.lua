@@ -55,9 +55,23 @@ ns.VENDOR_BUY_PRICES = {
     [30817]  = 25,    -- Simple Flour
     [4399]   = 200,   -- Wooden Stock
     [4400]   = 2000,  -- Heavy Stock
+    [5956]   = 18,    -- Blacksmith Hammer
     [6530]   = 100,   -- Nightcrawlers
     [6529]   = 50,    -- Shiny Bauble
     [6532]   = 250,   -- Bright Baubles
+    [16072]  = 10000, -- Expert Cookbook
+    [16084]  = 10000, -- Expert First Aid - Under Wraps
+    [16112]  = 2200,  -- Manual: Heavy Silk Bandage
+    [16113]  = 5000,  -- Manual: Mageweave Bandage
+}
+
+-- Items occasionally stocked in LIMITED quantities by profession/trade vendors
+-- (Not guaranteed unlimited stock, so NOT assumed as primary vendor supply — shown as a helpful tip)
+ns.LIMITED_VENDOR_ITEMS = {
+    [4357]   = 16,    -- Rough Blasting Powder (Engineering Supplies, limited stock)
+    [4364]   = 48,    -- Coarse Blasting Powder (Engineering Supplies, limited stock)
+    [4363]   = 200,   -- Copper Modulator (Engineering Supplies, limited stock)
+    [4371]   = 200,   -- Bronze Tube (Engineering Supplies, limited stock)
 }
 
 function ns:IsHorde()
@@ -146,7 +160,110 @@ function ns:GetMyProfessions()
     return map
 end
 
+-- Single UIParent-parented SecureActionButton overlay so opening professions works
+-- via genuine spell cast WITHOUT ever placing a protected child inside JimJimMainFrame
+-- (keeping JimJimMainFrame 100% closable during combat!).
+local profSecureOverlay = nil
+local profSecureOwner = nil
+
+local function HideProfSecureOverlay()
+    profSecureOwner = nil
+    if profSecureOverlay and not InCombatLockdown() then
+        profSecureOverlay:ClearAllPoints()
+        profSecureOverlay:Hide()
+    end
+end
+
+local function EnsureProfSecureOverlay()
+    if profSecureOverlay then return profSecureOverlay end
+    local ov = CreateFrame("Button", "JimJimProfSecureOverlay", UIParent, "SecureActionButtonTemplate")
+    ov:SetFrameStrata("FULLSCREEN_DIALOG")
+    ov:RegisterForClicks("AnyUp")
+    ov:SetAttribute("type", "spell")
+    ov:Hide()
+
+    local hl = ov:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 0.90, 0.50, 0.14)
+
+    ov:SetScript("OnLeave", function()
+        GameTooltip:Hide()
+        HideProfSecureOverlay()
+    end)
+    ov:SetScript("PostClick", function(self)
+        local rID = self._recipeID
+        if rID and C_TradeSkillUI and C_TradeSkillUI.OpenRecipe and C_Timer and C_Timer.After then
+            C_Timer.After(0.12, function()
+                pcall(C_TradeSkillUI.OpenRecipe, rID)
+            end)
+        end
+    end)
+    ov:SetScript("OnEnter", function(self)
+        if self._profName then
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText("Open " .. self._profName, 1, 0.85, 0.35)
+            GameTooltip:AddLine("Click to open your " .. self._profName .. " crafting window.", 0.85, 0.85, 0.85)
+            GameTooltip:Show()
+        end
+    end)
+
+    local combatEv = CreateFrame("Frame")
+    combatEv:RegisterEvent("PLAYER_REGEN_DISABLED")
+    combatEv:SetScript("OnEvent", function()
+        HideProfSecureOverlay()
+    end)
+
+    profSecureOverlay = ov
+    return ov
+end
+
+function ns:BindProfessionOpenOverlay(btn, getTargetFn)
+    if not btn or btn._jjProfOverlayBound then return end
+    btn._jjProfOverlayBound = true
+
+    btn:HookScript("OnEnter", function(self)
+        if InCombatLockdown() then
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText("In Combat", 1, 0.45, 0.35)
+            GameTooltip:AddLine("Finish combat to open your crafting window.", 0.85, 0.85, 0.85)
+            GameTooltip:Show()
+            return
+        end
+        local profName, recipeID
+        if type(getTargetFn) == "function" then
+            profName, recipeID = getTargetFn(self)
+        else
+            profName = self._profName
+            recipeID = self._recipeID
+        end
+        if not profName or profName == "" then return end
+
+        local ov = EnsureProfSecureOverlay()
+        profSecureOwner = self
+        ov._profName = profName
+        ov._recipeID = recipeID
+        ov:SetAttribute("type", "spell")
+        ov:SetAttribute("spell", profName)
+        ov:ClearAllPoints()
+        ov:SetAllPoints(self)
+        local strata = self:GetFrameStrata() or "HIGH"
+        ov:SetFrameStrata(strata)
+        ov:SetFrameLevel((self:GetFrameLevel() or 10) + 20)
+        ov:Show()
+    end)
+
+    btn:HookScript("OnHide", function(self)
+        if profSecureOwner == self then
+            HideProfSecureOverlay()
+        end
+    end)
+end
+
 function ns:OpenProfessionWindow(profName, recipeID)
+    if InCombatLockdown() then
+        ns:Print("|cffff9933Cannot open crafting window while in combat.|r")
+        return false
+    end
     if recipeID and C_TradeSkillUI and C_TradeSkillUI.OpenRecipe then
         local ok = pcall(C_TradeSkillUI.OpenRecipe, recipeID)
         if ok then return true end
@@ -320,14 +437,43 @@ function ns:GetMinBuyoutPrice(itemID, itemLink)
     return ns:GetMarketPrice(itemID, itemLink)
 end
 
+-- Returns detailed price info comparing Vendor vs Auction House prices.
+-- Always prefers Vendor price when available (unless AH is strictly cheaper),
+-- while exposing BOTH prices so the UI can warn players against AH markups.
+function ns:GetReagentPriceBreakdown(itemID, mode, itemLink)
+    if not itemID then return nil end
+    local vendorPrice = ns.VENDOR_BUY_PRICES[itemID]
+    local limitedVendor = ns.LIMITED_VENDOR_ITEMS and ns.LIMITED_VENDOR_ITEMS[itemID] or nil
+    local ahPrice = (mode == "min") and ns:GetMinBuyoutPrice(itemID, itemLink) or ns:GetMarketPrice(itemID, itemLink)
+    if ahPrice and ahPrice <= 0 then ahPrice = nil end
+
+    local bestPrice, bestSource
+    if vendorPrice then
+        -- Prefer vendor by default; only pick AH price if AH is strictly cheaper than vendor
+        if ahPrice and ahPrice < vendorPrice then
+            bestPrice, bestSource = ahPrice, "ah"
+        else
+            bestPrice, bestSource = vendorPrice, "vendor"
+        end
+    elseif ahPrice then
+        bestPrice, bestSource = ahPrice, "ah"
+    end
+
+    return {
+        bestPrice = bestPrice,
+        bestSource = bestSource,
+        vendorPrice = vendorPrice,
+        ahPrice = ahPrice,
+        isVendor = vendorPrice ~= nil,
+        limitedVendorPrice = limitedVendor,
+    }
+end
+
 -- Returns (copperPrice, sourceKind) where sourceKind is "vendor", "ah", or nil
 function ns:GetReagentPrice(itemID, mode, itemLink)
-    if not itemID then return nil, nil end
-    local v = ns.VENDOR_BUY_PRICES[itemID]
-    if v then return v, "vendor" end
-    local p = (mode == "min") and ns:GetMinBuyoutPrice(itemID, itemLink) or ns:GetMarketPrice(itemID, itemLink)
-    if p and p > 0 then return p, "ah" end
-    return nil, nil
+    local info = ns:GetReagentPriceBreakdown(itemID, mode, itemLink)
+    if not info then return nil, nil end
+    return info.bestPrice, info.bestSource
 end
 
 function ns:GetMerchantsFavorCount()
