@@ -1642,11 +1642,11 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
             end
         end
 
-    elseif event == "LOOT_OPENED" then
+    elseif event == "LOOT_READY" or event == "LOOT_OPENED" then
         if IsFishingLoot and IsFishingLoot() then
             fishingLootWindowOpen = true
             lastFishingLootStamp = GetTime()
-        else
+        elseif event == "LOOT_OPENED" then
             fishingLootWindowOpen = false
         end
 
@@ -1659,9 +1659,19 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
     elseif event == "CHAT_MSG_LOOT" then
         if issecretvalue and issecretvalue(arg1) then return end
         local now = GetTime()
+        local recentCast = isChannelingFishing
+            or (Angler._lastChannelEndStamp and (now - Angler._lastChannelEndStamp) <= 4.5)
+            or (Angler._lastCastStamp and (now - Angler._lastCastStamp) <= 30.0)
+        local inNonFishUI = (MerchantFrame and MerchantFrame:IsShown())
+            or (MailFrame and MailFrame:IsShown())
+            or (AuctionFrame and AuctionFrame:IsShown())
+            or (AuctionHouseFrame and AuctionHouseFrame:IsShown())
+            or (TradeFrame and TradeFrame:IsShown())
+            or (BankFrame and BankFrame:IsShown())
         local fromFishingLoot = fishingLootWindowOpen
-            or (lastFishingLootStamp > 0 and (now - lastFishingLootStamp) <= 1.2)
-            or ((not IsFishingLoot) and IsFishingPoleEquipped() and Angler._lastChannelEndStamp and (now - Angler._lastChannelEndStamp) <= 3.0)
+            or (lastFishingLootStamp > 0 and (now - lastFishingLootStamp) <= 2.5)
+            or (recentCast and not inNonFishUI)
+            or (IsFishingPoleEquipped() and (not (InCombatLockdown and InCombatLockdown())) and (not inNonFishUI))
         if not fromFishingLoot then return end
         if not arg1 or not arg1:find("You receive", 1, true) then return end
 
@@ -1672,6 +1682,7 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
         local qty = tonumber(arg1:match("|h|rx(%d+)") or arg1:match("x(%d+)%.?$")) or 1
         local itemName = ns:SafeGetItemInfo(itemID) or ("Item #" .. itemID)
 
+        if not session.startTime then session.startTime = now - 5 end
         local ah, vendor = GetItemPrice(itemID, link)
         session.catches = session.catches + qty
         session.vendorValue = session.vendorValue + (vendor * qty)
@@ -1798,6 +1809,7 @@ function Angler:OnEnable()
     ev:RegisterEvent("UNIT_SPELLCAST_CHANNEL_STOP")
     ev:RegisterEvent("UNIT_SPELLCAST_INTERRUPTED")
     ev:RegisterEvent("UNIT_SPELLCAST_FAILED")
+    ev:RegisterEvent("LOOT_READY")
     ev:RegisterEvent("LOOT_OPENED")
     ev:RegisterEvent("LOOT_CLOSED")
     ev:RegisterEvent("CHAT_MSG_LOOT")
