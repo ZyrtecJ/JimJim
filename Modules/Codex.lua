@@ -926,7 +926,7 @@ local function BuildCodexTab(parent)
     local rtt = rd.trackBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); rtt:SetPoint("CENTER"); rtt:SetText("Shopping List")
     rd.trackBtn:Hide()
 
-    -- Normal (non-secure) button using C_TradeSkillUI so JimJimMainFrame is NEVER combat-locked!
+    -- Non-secure base button + UIParent-parented secure overlay (keeps JimJimMainFrame 100% combat-closable!)
     rd.openBtn = CreateFrame("Button", nil, rd, BackdropTemplateMixin and "BackdropTemplate")
     rd.openBtn:SetSize(112, 22); rd.openBtn:SetPoint("TOPRIGHT", rd.trackBtn, "BOTTOMRIGHT", 0, -6)
     ns.UI:ApplyBackdrop(rd.openBtn, { 0.14, 0.22, 0.32, 0.95 }, { 0.35, 0.60, 0.92, 0.95 }, 8)
@@ -936,6 +936,7 @@ local function BuildCodexTab(parent)
             ns:OpenProfessionWindow(self._profName, self._recipeID)
         end
     end)
+    if ns.BindProfessionOpenOverlay then ns:BindProfessionOpenOverlay(rd.openBtn) end
     rd.openBtn:Hide()
 
     rd.favBtn = CreateFrame("Button", nil, rd, BackdropTemplateMixin and "BackdropTemplate")

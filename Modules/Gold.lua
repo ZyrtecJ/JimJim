@@ -445,9 +445,13 @@ local function ScanOpenProfession()
                     end
                 end
                 if #reagents > 0 then
+                    local isTriv = (rInfo.difficulty == "trivial")
+                        or (Enum and Enum.TradeskillRelativeDifficulty and rInfo.relativeDifficulty == Enum.TradeskillRelativeDifficulty.Trivial)
+                        or (rInfo.relativeDifficulty == 3)
                     table.insert(profRecipes, {
                         recipeID = recipeID,
                         learned = true,
+                        isTrivial = isTriv and true or false,
                         name = rInfo.name or ("Recipe #" .. recipeID),
                         outputItemID = schem.outputItemID, -- may be nil for Enchanting gear enchants; preserved for Codex & Guild search
                         outputQty = math.max(1, schem.quantityMin or schem.quantityMax or 1),
@@ -502,7 +506,18 @@ local function GetNeededReagentMap()
             end
         end
     end
-    -- 2. Next step 1-300 Profession Guide materials
+    -- 2. Favorited Recipes (always honored even if gray/low-level, e.g. Reagent Bot!)
+    if ns.GetFavoriteRecipes then
+        for _, fav in ipairs(ns:GetFavoriteRecipes()) do
+            for _, m in ipairs(fav.mats or {}) do
+                local mid = m.id or m.itemID
+                if mid and not map[mid] then
+                    map[mid] = string.format("Favorite: %s (%s)", fav.name or "Recipe", fav.prof or "Craft")
+                end
+            end
+        end
+    end
+    -- 3. Next step 1-300 Profession Guide materials (current/upcoming skill tier only)
     if ns.GetNextStepSuggestions then
         for _, s in ipairs(ns:GetNextStepSuggestions()) do
             for _, m in ipairs(s.mats or {}) do
@@ -512,15 +527,27 @@ local function GetNeededReagentMap()
             end
         end
     end
-    -- 3. Cached learned recipes
+    -- 4. Cached learned recipes — SKIP trivial/gray outleveled recipes (unless favorited above!)
     local cache = JimJimCharDB and JimJimCharDB.knownRecipes
     if cache then
         for profName, list in pairs(cache) do
             for _, rec in ipairs(list) do
                 if rec.learned ~= false then
-                    for _, mat in ipairs(rec.reagents or {}) do
-                        if not map[mat.itemID] then
-                            map[mat.itemID] = profName .. " (" .. (rec.name or "Recipe") .. ")"
+                    local isTriv = rec.isTrivial
+                    if isTriv == nil and rec.recipeID and C_TradeSkillUI and C_TradeSkillUI.GetRecipeInfo then
+                        local ok, rInfo = pcall(C_TradeSkillUI.GetRecipeInfo, rec.recipeID)
+                        if ok and rInfo then
+                            isTriv = (rInfo.difficulty == "trivial")
+                                or (Enum and Enum.TradeskillRelativeDifficulty and rInfo.relativeDifficulty == Enum.TradeskillRelativeDifficulty.Trivial)
+                                or (rInfo.relativeDifficulty == 3)
+                        end
+                    end
+                    local isFav = ns.IsFavoriteRecipe and ns:IsFavoriteRecipe(profName, rec.name)
+                    if (not isTriv) or isFav then
+                        for _, mat in ipairs(rec.reagents or {}) do
+                            if not map[mat.itemID] then
+                                map[mat.itemID] = profName .. " (" .. (rec.name or "Recipe") .. ")"
+                            end
                         end
                     end
                 end
@@ -744,8 +771,13 @@ local function ShowRecipeDetail(entry)
         end
     end)
     p.openProfBtn:SetShown(entry.recipe.learned ~= false)
+    p.openProfBtn._profName = entry.profName
+    p.openProfBtn._recipeID = entry.recipe.recipeID
+    if ns.BindProfessionOpenOverlay then ns:BindProfessionOpenOverlay(p.openProfBtn) end
     p.openProfBtn:SetScript("OnClick", function()
-        if C_TradeSkillUI and C_TradeSkillUI.OpenRecipe and entry.recipe.recipeID then
+        if ns.OpenProfessionWindow then
+            ns:OpenProfessionWindow(entry.profName, entry.recipe.recipeID)
+        elseif C_TradeSkillUI and C_TradeSkillUI.OpenRecipe and entry.recipe.recipeID then
             pcall(C_TradeSkillUI.OpenRecipe, entry.recipe.recipeID)
         end
     end)
@@ -1228,6 +1260,12 @@ function Gold:OnEnable()
     JimJimDB.priceHistory = JimJimDB.priceHistory or {}
     JimJimCharDB.knownRecipes = JimJimCharDB.knownRecipes or {}
     cachedNeededMap = nil
+    local prevFavCb = ns.OnFavoritesChanged
+    ns.OnFavoritesChanged = function(...)
+        cachedNeededMap = nil
+        if advisorView and advisorView:IsShown() then RefreshAdvisor() end
+        if prevFavCb then prevFavCb(...) end
+    end
     EnsureTooltipHook()
     eventFrame:RegisterEvent("TRADE_SKILL_SHOW")
     eventFrame:RegisterEvent("TRADE_SKILL_DATA_SOURCE_CHANGED")
