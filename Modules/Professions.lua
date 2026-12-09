@@ -12,6 +12,7 @@ local selectedStepIndex = nil
 local selectedLockpickIndex = nil
 local craftInnerTab = "GUIDE"
 local gatherInnerTab = "GUIDE"
+local cookingGuideMode = nil -- "STANDARD" | "COMBO" (persisted in JimJimCharDB.cookingGuideMode)
 
 local profFrame, gatheringView, craftingView, lockpickingView, anglerHostView, legacyHostView
 local craftStepRows, gatherStepRows, lockpickStepRows, suggRows = {}, {}, {}, {}
@@ -257,6 +258,146 @@ local CRAFTING_GUIDES = {
         { min = 225, max = 285, name = "Filet of Redgill (Alt)",  qty = 72, source = "Vendor: Kelsey Yance (Booty Bay, STV)", mats = { { id = 13758, name = "Raw Redgill", qty = 72 } } },
         { min = 285, max = 300, name = "Nightfin Soup",           qty = 18, source = "Vendor: Gikkix (Steamwheedle Port, Tanaris)", mats = { { id = 13759, name = "Raw Nightfin Snapper", qty = 18 }, { id = 159, name = "Refreshing Spring Water", qty = 18 } } },
         { min = 285, max = 300, name = "Filet of Redgill (Alt)",  qty = 69, source = "Vendor: Kelsey Yance (Booty Bay, STV)", mats = { { id = 13758, name = "Raw Redgill", qty = 69 } } },
+    },
+}
+
+-- Interleaved 1-300 Fishing + Cooking Combo Guide (WoW Forever)
+-- Every fish caught levels Cooking for free while leveling Fishing to 300
+local COOKING_FISHING_COMBO_GUIDE = {
+    {
+        stepProf = "Fishing", min = 1, max = 75, qty = 1,
+        name = "Starter Zone Fishing (Keep all fish!)",
+        allianceSource = "Elwynn (Crystal Lake - Best) / Dun Morogh / Teldrassil / Zephras Isle",
+        hordeSource    = "Mulgore (Stonebull Lake - Best) / Durotar / Tirisfal / Zephras Isle",
+        allianceTip    = "Best: Crystal Lake (Elwynn) — learn Fishing from Lee Brown, buy Pole, Shiny Bauble, Recipe: Brilliant Smallfish & Longjaw Mud Snapper from Tharynn Bouden (Goldshire). Buy any Aquadynamic Fish Attractor you see! Train Journeyman Fishing at 50 (Lv 10). Catches ~45 Smallfish + ~30 Mud Snapper.",
+        hordeTip       = "Best: Stonebull Lake (Mulgore) — learn Fishing from Uthan Stillwater, buy Pole, Shiny Bauble, Recipe: Brilliant Smallfish & Longjaw Mud Snapper from Harn Longcast (Bloodhoof). (Durotar: Lau'Tiki & Zansoa for Slitherskin Mackerel.) Train Journeyman at 50 (Lv 10). Catches ~45 Smallfish + ~30 Mud Snapper.",
+        mats = { { id = 6256, name = "Fishing Pole", qty = 1 }, { id = 6529, name = "Shiny Bauble", qty = 2 } },
+    },
+    {
+        stepProf = "Fishing", min = 75, max = 130, qty = 1,
+        name = "Capital City Fishing (Prep 1-100 Cooking)",
+        allianceSource = "Stormwind Canals • Catherine Leland (Catfish) • Ben Trias (20x Swiss)",
+        hordeSource    = "Thunder Bluff Pond (Best) / Orgrimmar / Undercity Canals",
+        allianceTip    = "Fish in Stormwind canals to Fishing 130 (~20 Smallfish, ~60 Mud Snapper, ~30 Catfish). Buy Recipe: Bristle Whisker Catfish from Catherine Leland & 20x Alterac Swiss from Ben Trias (for Artisan Cooking later!).",
+        hordeTip       = "Fish in Thunder Bluff pond (near AH) or Orgrimmar Valley of Honor to Fishing 130 (~20 Smallfish, ~60 Mud Snapper, ~30 Catfish). Buy Recipe: Bristle Whisker Catfish & Longjaw Mud Snapper from Naal Mistrunner (TB) or Ronald Burch / Lizbeth Cromwell (UC).",
+        mats = { { id = 6291, name = "Raw Brilliant Smallfish", qty = 55 }, { id = 6289, name = "Raw Longjaw Mud Snapper", qty = 55 } },
+    },
+    {
+        stepProf = "Cooking", min = 1, max = 50, qty = 55,
+        name = "Brilliant Smallfish (or Slitherskin Mackerel)",
+        allianceSource = "Learn Cooking: Stephen Ryback (SW) • Cook all caught Smallfish",
+        hordeSource    = "Learn Cooking: Aska (TB) / Zamja (Org) / Eunice (UC) • Cook Smallfish",
+        allianceTip    = "Learn Apprentice Cooking from Stephen Ryback, learn Recipe: Brilliant Smallfish, and cook all your caught Raw Brilliant Smallfish to Cooking 50.",
+        hordeTip       = "Learn Apprentice Cooking, learn Recipe: Brilliant Smallfish (or Slitherskin Mackerel if you fished Durotar), and cook all caught fish to Cooking 50.",
+        mats = { { id = 6291, name = "Raw Brilliant Smallfish", qty = 55 } },
+    },
+    {
+        stepProf = "Cooking", min = 50, max = 100, qty = 55,
+        name = "Longjaw Mud Snapper",
+        allianceSource = "Train Journeyman Cooking (50) • Cook all caught Mud Snapper",
+        hordeSource    = "Train Journeyman Cooking (50) • Cook all caught Mud Snapper",
+        allianceTip    = "Train Journeyman Cooking BEFORE cooking so you don't cap at 75! Cook all Raw Longjaw Mud Snapper toward 100 (you'll catch more next if slightly short).",
+        hordeTip       = "Train Journeyman Cooking BEFORE cooking so you don't cap at 75! Cook all Raw Longjaw Mud Snapper toward 100 (you'll catch more next if slightly short).",
+        mats = { { id = 6289, name = "Raw Longjaw Mud Snapper", qty = 55 } },
+    },
+    {
+        stepProf = "Fishing", min = 125, max = 130, reqMaxSkill = 225, qty = 1,
+        name = "Booty Bay Stop: Expert Fishing + Recipes (Unlock 225)",
+        allianceSource = "Booty Bay: Old Man Heming (Book 1g) & Kelsey Yance (Trout + Redgill)",
+        hordeSource    = "Booty Bay (boat from Ratchet) or AH: Expert Fishing + Trout + Redgill",
+        allianceTip    = "Requires Lv 20 & Fishing 125. Buy Expert Fishing - The Bass and You (1g, Old Man Heming) and read it. Also buy Recipe: Mithril Head Trout (22s) & Recipe: Filet of Redgill (1g 60s) from Kelsey Yance!",
+        hordeTip       = "Requires Lv 20 & Fishing 125. Check AH first (Vendor prices: Book 1g, Trout 22s, Redgill 1g 60s). Otherwise boat from Ratchet to Booty Bay: buy Expert Fishing from Old Man Heming & both recipes from Kelsey Yance.",
+        mats = { { id = 16083, name = "Expert Fishing - The Bass and You", qty = 1 } },
+    },
+    {
+        stepProf = "Fishing", min = 130, max = 205, qty = 1,
+        name = "Mid-Tier Lake Fishing (Use Nightcrawlers +50)",
+        allianceSource = "Ashenvale (Mystral Lake): Shandrina — Expert Cookbook + 7x Nightcrawlers",
+        hordeSource    = "Stonetalon (Sun Rock Retreat): Kulwia (7x Nightcrawlers) -> Shadowprey",
+        allianceTip    = "Fly to Astranaar, ride SE to Mystral Lake. Buy Expert Cookbook + 7x Nightcrawlers from Shandrina (use 2 until 150, save 5 for Dustwallow). Fish open water to Fishing 205 (~95 Mud Snapper + ~145 Catfish).",
+        hordeTip       = "Fly to Sun Rock Retreat (Stonetalon), buy 7x Nightcrawlers from Kulwia, fish open water to Fishing 205 (~95 Mud Snapper + ~145 Catfish). Then fly to Shadowprey Village (Desolace): buy Expert Cookbook (Wulan) & 20x Alterac Swiss (Innkeeper Sikewa).",
+        mats = { { id = 16072, name = "Expert Cookbook", qty = 1 }, { id = 6530, name = "Nightcrawlers", qty = 7 }, { id = 8932, name = "Alterac Swiss", qty = 20 } },
+    },
+    {
+        stepProf = "Cooking", min = 100, max = 175, qty = 120,
+        name = "Bristle Whisker Catfish (Read Expert Cookbook at 125!)",
+        allianceSource = "Read Expert Cookbook at 125! • Cook Mud Snapper to 100 then Catfish",
+        hordeSource    = "Read Expert Cookbook at 125! • Cook Mud Snapper to 100 then Catfish",
+        allianceTip    = "Finish Mud Snapper to 100 if needed. READ Expert Cookbook as soon as you hit Cooking 125 (otherwise you cap at 150!). Cook all Raw Bristle Whisker Catfish up toward 175.",
+        hordeTip       = "Finish Mud Snapper to 100 if needed. READ Expert Cookbook as soon as you hit Cooking 125 (otherwise you cap at 150!). Cook all Raw Bristle Whisker Catfish up toward 175.",
+        mats = { { id = 6308, name = "Raw Bristle Whisker Catfish", qty = 120 } },
+    },
+    {
+        stepProf = "Fishing", min = 205, max = 225, qty = 1,
+        name = "Dustwallow Marsh Swamp to 225 (Use Nightcrawlers)",
+        allianceSource = "Dustwallow Marsh SWAMP (NOT ocean!) • Helenia Olden (Nightcrawlers)",
+        hordeSource    = "Dustwallow Marsh SWAMP (NOT ocean!) • Kilxx (Barrens) for lures",
+        allianceTip    = "Fish anywhere in Dustwallow Marsh SWAMP (not ocean!) with Nightcrawlers until Fishing 225.",
+        hordeTip       = "Fish anywhere in Dustwallow Marsh SWAMP (not ocean!) with Nightcrawlers until Fishing 225.",
+        mats = { { id = 6530, name = "Nightcrawlers", qty = 5 } },
+    },
+    {
+        stepProf = "Fishing", min = 225, max = 225, reqMaxSkill = 300, qty = 1,
+        name = "Artisan Fishing Quest: Nat Pagle, Angler Extreme (Unlock 300)",
+        allianceSource = "Nat Pagle (Tidefury Cove, Dustwallow • Req Lv 35) — 4 Quest Fish",
+        hordeSource    = "Nat Pagle (Tidefury Cove, Dustwallow • Req Lv 35) — 4 Quest Fish",
+        allianceTip    = "4 quest fish: (1) STV West Coast: Savage Coast Blue Sailfin, (2) Desolace north coast tower: Sar'theris Striker, (3) Swamp of Sorrows Misty Reed Strand: Misty Reed Mahi Mahi, (4) Feralas Verdantis River (use Attractor/Bright Baubles!): Feralas Ahi.",
+        hordeTip       = "4 quest fish: (1) STV West Coast: Savage Coast Blue Sailfin, (2) Desolace Shadowprey coast: Sar'theris Striker, (3) Swamp of Sorrows Misty Reed Strand: Misty Reed Mahi Mahi, (4) Feralas Verdantis River (use Attractor/Bright Baubles!): Feralas Ahi.",
+        mats = {},
+    },
+    {
+        stepProf = "Fishing", min = 225, max = 255, qty = 1,
+        name = "Dustwallow Swamp to 255 (Catch Mithril Head Trout)",
+        allianceSource = "Dustwallow Marsh SWAMP (NOT ocean — ocean drops Rockscale Cod!)",
+        hordeSource    = "Dustwallow Marsh SWAMP (NOT ocean — ocean drops Rockscale Cod!)",
+        allianceTip    = "Keep fishing Dustwallow Marsh SWAMP until Fishing 255 to stockpile Raw Mithril Head Trout (and extra Catfish). Head to Theramore or drop a campfire to cook!",
+        hordeTip       = "Keep fishing Dustwallow Marsh SWAMP until Fishing 255 to stockpile Raw Mithril Head Trout (and extra Catfish). Head to Brackenwall Village or drop a campfire to cook!",
+        mats = { { id = 8365, name = "Raw Mithril Head Trout", qty = 55 } },
+    },
+    {
+        stepProf = "Cooking", min = 175, max = 225, qty = 55,
+        name = "Mithril Headed Trout (Keep extras for 225-250!)",
+        allianceSource = "Recipe: Mithril Head Trout (bought in Booty Bay) • Stop at 225!",
+        hordeSource    = "Recipe: Mithril Head Trout (bought in Booty Bay) • Stop at 225!",
+        allianceTip    = "Finish Catfish to 175 if needed, then learn Recipe: Mithril Head Trout and cook to Cooking 225. SAVE leftover Raw Mithril Head Trout for after Clamlette Surprise!",
+        hordeTip       = "Finish Catfish to 175 if needed, then learn Recipe: Mithril Head Trout and cook to Cooking 225. SAVE leftover Raw Mithril Head Trout for after Clamlette Surprise!",
+        mats = { { id = 8365, name = "Raw Mithril Head Trout", qty = 55 } },
+    },
+    {
+        stepProf = "Cooking", min = 225, max = 225, reqMaxSkill = 300, qty = 1,
+        name = "Artisan Cooking Quest: Clamlette Surprise (Unlock 300)",
+        allianceSource = "Dirge Quikcleave (Gadgetzan, Tanaris • Req Lv 35)",
+        hordeSource    = "Dirge Quikcleave (Gadgetzan, Tanaris • Req Lv 35)",
+        allianceTip    = "Requires Lv 35 & Cooking 225. Bring 12x Giant Egg (Tanaris Rocs/AH), 10x Zesty Clam Meat (Tanaris Turtles/AH), and the 20x Alterac Swiss you bought from Ben Trias!",
+        hordeTip       = "Requires Lv 35 & Cooking 225. Bring 12x Giant Egg (Tanaris Rocs/AH), 10x Zesty Clam Meat (Tanaris Turtles/AH), and the 20x Alterac Swiss you bought in Shadowprey!",
+        mats = { { id = 12207, name = "Giant Egg", qty = 12 }, { id = 7974, name = "Zesty Clam Meat", qty = 10 }, { id = 8932, name = "Alterac Swiss", qty = 20 } },
+    },
+    {
+        stepProf = "Fishing", min = 255, max = 300, qty = 1,
+        name = "Feralas Lakes to 300 (Catch Redgill • Use Bright Baubles)",
+        allianceSource = "Feralas (Feathermoon: Vivianna — 12x Bright Baubles) • Avoid Jademir Lake",
+        hordeSource    = "Feralas (Camp Mojache: Sheendra Tallgrass — 12x Bright Baubles) • Avoid Jademir",
+        allianceTip    = "Buy 12x Bright Baubles from Vivianna (Feathermoon). Fish any lake or river in Feralas EXCEPT Jademir Lake until Fishing 300 — keep all Raw Redgill!",
+        hordeTip       = "Buy 12x Bright Baubles from Sheendra Tallgrass (Camp Mojache). Fish any lake or river in Feralas EXCEPT Jademir Lake until Fishing 300 — keep all Raw Redgill!",
+        mats = { { id = 6532, name = "Bright Baubles", qty = 12 } },
+    },
+    {
+        stepProf = "Cooking", min = 225, max = 250, qty = 30,
+        name = "Mithril Headed Trout (Finish saved Trout)",
+        allianceSource = "Cook your remaining Raw Mithril Head Trout from 225 to 250",
+        hordeSource    = "Cook your remaining Raw Mithril Head Trout from 225 to 250",
+        allianceTip    = "Cook your leftover Raw Mithril Head Trout from 225 to Cooking 250.",
+        hordeTip       = "Cook your leftover Raw Mithril Head Trout from 225 to Cooking 250.",
+        mats = { { id = 8365, name = "Raw Mithril Head Trout", qty = 30 } },
+    },
+    {
+        stepProf = "Cooking", min = 250, max = 300, qty = 100,
+        name = "Filet of Redgill (Cook to 300!)",
+        allianceSource = "Recipe: Filet of Redgill (Booty Bay) • Fish more in Feralas if short",
+        hordeSource    = "Recipe: Filet of Redgill (Booty Bay) • Fish more in Feralas if short",
+        allianceTip    = "Learn Recipe: Filet of Redgill and cook all your caught Raw Redgill straight from 250 to Cooking 300! Fish a bit more in Feralas if you fall a few points short.",
+        hordeTip       = "Learn Recipe: Filet of Redgill and cook all your caught Raw Redgill straight from 250 to Cooking 300! Fish a bit more in Feralas if you fall a few points short.",
+        mats = { { id = 13758, name = "Raw Redgill", qty = 100 } },
     },
 }
 
@@ -599,6 +740,47 @@ end
 local function GetStepTip(step)
     if ns:IsHorde() then return step.hordeTip or step.tip or "" end
     return step.allianceTip or step.tip or ""
+end
+
+local function GetStepSourceText(step)
+    if not step then return "" end
+    if ns:IsHorde() and step.hordeSource then return step.hordeSource end
+    if (not ns:IsHorde()) and step.allianceSource then return step.allianceSource end
+    return GetFactionSource(step.source)
+end
+
+local function GetCookingGuideMode()
+    if cookingGuideMode then return cookingGuideMode end
+    local saved = JimJimCharDB and JimJimCharDB.cookingGuideMode
+    cookingGuideMode = (saved == "COMBO") and "COMBO" or "STANDARD"
+    return cookingGuideMode
+end
+
+local function SetCookingGuideMode(mode)
+    cookingGuideMode = (mode == "COMBO") and "COMBO" or "STANDARD"
+    if JimJimCharDB then JimJimCharDB.cookingGuideMode = cookingGuideMode end
+end
+
+local function IsComboStepDone(step, cookSkill, cookMax, knowsCook, fishSkill, fishMax, knowsFish)
+    local isFish = (step.stepProf == "Fishing")
+    local sk = isFish and fishSkill or cookSkill
+    local mx = isFish and fishMax or cookMax
+    local knows = isFish and knowsFish or knowsCook
+    if not knows then return false end
+    if step.reqMaxSkill then
+        return mx >= step.reqMaxSkill
+    end
+    return sk >= (step.max or 0)
+end
+
+local function FindActiveComboStep(steps, cookSkill, cookMax, knowsCook, fishSkill, fishMax, knowsFish)
+    if not steps or #steps == 0 then return nil, nil end
+    for idx, step in ipairs(steps) do
+        if not IsComboStepDone(step, cookSkill, cookMax, knowsCook, fishSkill, fishMax, knowsFish) then
+            return step, idx
+        end
+    end
+    return steps[#steps], #steps
 end
 
 local function FindActiveStep(steps, skill, maxSkill)
@@ -1025,27 +1207,67 @@ local function RefreshCraftingView()
         card:SetScript("OnClick", function() selectedCraftProf = pname; selectedStepIndex = nil; RefreshCraftingView() end)
     end
 
-    local steps = CRAFTING_GUIDES[selectedCraftProf] or {}
+    local isCookCombo = (selectedCraftProf == "Cooking" and GetCookingGuideMode() == "COMBO")
+    local steps = isCookCombo and COOKING_FISHING_COMBO_GUIDE or (CRAFTING_GUIDES[selectedCraftProf] or {})
     local pInfo = mySkillMap[selectedCraftProf]
     local knowsProf = (pInfo ~= nil)
     local curSkill = pInfo and pInfo.skill or 0
     local curMax = pInfo and pInfo.maxSkill or 300
 
-    local activeStep, activeIdx = FindActiveStep(steps, curSkill, curMax)
+    local fishInfo = mySkillMap["Fishing"]
+    local knowsFish = (fishInfo ~= nil)
+    local fishSkill = fishInfo and fishInfo.skill or 0
+    local fishMax = fishInfo and fishInfo.maxSkill or 300
+
+    local activeStep, activeIdx
+    if isCookCombo then
+        activeStep, activeIdx = FindActiveComboStep(steps, curSkill, curMax, knowsProf, fishSkill, fishMax, knowsFish)
+    else
+        activeStep, activeIdx = FindActiveStep(steps, curSkill, curMax)
+    end
     if not selectedStepIndex or not steps[selectedStepIndex] then selectedStepIndex = activeIdx or 1 end
     local displayStep = steps[selectedStepIndex] or activeStep
 
     local profIconStr = ns.UI.FormatInlineIcon and ns.UI:FormatInlineIcon((ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[selectedCraftProf]) or 134400, 16) or ""
+    local fishIconStr = ns.UI.FormatInlineIcon and ns.UI:FormatInlineIcon((ns.UI.PROF_ICONS and ns.UI.PROF_ICONS["Fishing"]) or 134400, 14) or ""
     local rankAlert = ns.Trainers and ns.Trainers:GetNextRankAlert(selectedCraftProf, curSkill, curMax, knowsProf) or nil
     local hint
     if rankAlert then
         hint = "|cffe6c052" .. rankAlert .. " -> Click Trainers|r"
+    elseif isCookCombo then
+        hint = "|cff44ddffFishing + Cooking 1-300 Combo|r"
     elseif knowsProf then
         hint = "|cff44dd66Use 'Open Prof' button to craft|r"
     else
         hint = "|cff888888(" .. selectedCraftProf .. " not learned)|r"
     end
-    craftingView.headerTitle:SetText(string.format("%s %s   |cffaaaaaa(%d / %d)|r   •   %s", profIconStr, selectedCraftProf, curSkill, curMax, hint))
+    if isCookCombo then
+        craftingView.headerTitle:SetText(string.format("%s Cooking |cffaaaaaa(%d/%d)|r  +  %s Fishing |cffaaaaaa(%d/%d)|r   •   %s",
+            profIconStr, curSkill, curMax, fishIconStr, fishSkill, fishMax, hint))
+    else
+        craftingView.headerTitle:SetText(string.format("%s %s   |cffaaaaaa(%d / %d)|r   •   %s", profIconStr, selectedCraftProf, curSkill, curMax, hint))
+    end
+
+    -- Show/hide Cooking guide switcher ([Standard] | [With Fishing]) only when Cooking is selected
+    if craftingView.cookStdBtn and craftingView.cookComboBtn then
+        local showCookToggle = (selectedCraftProf == "Cooking")
+        craftingView.cookStdBtn:SetShown(showCookToggle)
+        craftingView.cookComboBtn:SetShown(showCookToggle)
+        if showCookToggle then
+            local cMode = GetCookingGuideMode()
+            if cMode == "COMBO" then
+                ns.UI:SetBackdropColors(craftingView.cookStdBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft)
+                craftingView.cookStdBtn.txt:SetTextColor(0.80, 0.80, 0.80)
+                ns.UI:SetBackdropColors(craftingView.cookComboBtn, { 0.10, 0.24, 0.30, 0.96 }, { 0.30, 0.82, 0.98, 0.98 })
+                craftingView.cookComboBtn.txt:SetTextColor(0.45, 0.92, 1.0)
+            else
+                ns.UI:SetBackdropColors(craftingView.cookStdBtn, ns.UI.COLORS.active, ns.UI.COLORS.gold)
+                craftingView.cookStdBtn.txt:SetTextColor(1, 0.88, 0.4)
+                ns.UI:SetBackdropColors(craftingView.cookComboBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft)
+                craftingView.cookComboBtn.txt:SetTextColor(0.80, 0.80, 0.80)
+            end
+        end
+    end
 
     if craftingView.guideTabBtn and craftingView.favTabBtn and craftingView.trainersTabBtn then
         local allFavs = ns.GetFavoriteRecipes and ns:GetFavoriteRecipes() or {}
@@ -1087,22 +1309,32 @@ local function RefreshCraftingView()
     end
 
     if displayStep then
-        local adjQty, adjMats, isPartial, startSkill = GetAdjustedCraftStep(displayStep, curSkill, knowsProf)
+        local isFishStep = (displayStep.stepProf == "Fishing")
+        local stepSkill = isFishStep and fishSkill or curSkill
+        local stepKnows = isFishStep and knowsFish or knowsProf
+        local adjQty, adjMats, isPartial, startSkill = GetAdjustedCraftStep(displayStep, stepSkill, stepKnows)
+        local profTag = isCookCombo and (isFishStep and "|cff44ddff[Fish]|r " or "|cffe6c052[Cook]|r ") or ""
         local stepRangeText = displayStep.reqMaxSkill and string.format("Milestone %d", displayStep.min) or string.format("Step %d-%d", startSkill, displayStep.max)
-        local qtyLabel = isPartial and string.format("~x%d left |cff888888(full: %d)|r", adjQty, displayStep.qty) or string.format("x%d", adjQty)
-        craftingView.stepTitle:SetText(string.format("%s: |cffe6c052%s|r %s   |cff888888(%s)|r", stepRangeText, displayStep.name, qtyLabel, GetFactionSource(displayStep.source)))
+        local qtyLabel = ""
+        if not isFishStep then
+            qtyLabel = isPartial and string.format(" ~x%d left |cff888888(full: %d)|r", adjQty, displayStep.qty) or string.format(" x%d", adjQty)
+        end
+        craftingView.stepTitle:SetText(string.format("%s%s: |cffe6c052%s|r%s   |cff888888(%s)|r", profTag, stepRangeText, displayStep.name, qtyLabel, GetStepSourceText(displayStep)))
         local matParts = {}
-        local hasVendorMat = false
         for _, m in ipairs(adjMats or {}) do
             local have = SafeGetItemCount(m.id)
             local mIcon = ns.UI.FormatInlineIcon and ns.UI:FormatInlineIcon(SafeGetItemIcon(m.id), 14) or ""
             local isVend = ns.VENDOR_BUY_PRICES and ns.VENDOR_BUY_PRICES[m.id] ~= nil
-            if isVend then hasVendorMat = true end
             local vendTag = isVend and " |cff44ddff[Vendor]|r" or ""
             table.insert(matParts, string.format("%s %s%s %d/%d|r%s", mIcon, have >= m.qty and "|cff44dd66" or "|cffffffff", m.name, have, m.qty, vendTag))
         end
-        local matPrefix = hasVendorMat and "Materials (bags+bank):  " or "Materials (bags+bank):  "
-        craftingView.matsText:SetText(#matParts > 0 and (matPrefix .. table.concat(matParts, "   •   ")) or "Materials:  |cff888888None (Quest / Milestone)|r")
+        local stepTip = GetStepTip(displayStep)
+        if isCookCombo and stepTip ~= "" then
+            local matSummary = (#matParts > 0) and ("   |cffaaaaaa•|r  " .. table.concat(matParts, " • ")) or ""
+            craftingView.matsText:SetText("|cffcccccc" .. stepTip .. "|r" .. matSummary)
+        else
+            craftingView.matsText:SetText(#matParts > 0 and ("Materials (bags+bank):  " .. table.concat(matParts, "   •   ")) or "Materials:  |cff888888None (Quest / Milestone)|r")
+        end
         craftingView.shopBtn:SetShown(adjMats and #adjMats > 0)
         craftingView.shopBtn:SetScript("OnClick", function()
             if ns.TrackItemsBatch then
@@ -1243,12 +1475,22 @@ local function RefreshCraftingView()
                 local rQty = self._adjQty or st.qty
                 local rMats = self._adjMats or st.mats or {}
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                if self._isPartial then
-                    GameTooltip:SetText(string.format("%s ~x%d left (full %d-%d: x%d)", st.name, rQty, st.min, st.max, st.qty), 1, 0.85, 0.35)
+                local ttTitle
+                if st.stepProf == "Fishing" then
+                    ttTitle = string.format("[Fishing %d-%d] %s", st.min, st.max, st.name)
+                elseif self._isPartial then
+                    ttTitle = string.format("%s ~x%d left (full %d-%d: x%d)", st.name, rQty, st.min, st.max, st.qty)
                 else
-                    GameTooltip:SetText(st.name .. " x" .. rQty, 1, 0.85, 0.35)
+                    ttTitle = st.name .. " x" .. rQty
                 end
-                GameTooltip:AddLine("Source: " .. GetFactionSource(st.source), 0.7, 0.85, 1.0)
+                GameTooltip:SetText(ttTitle, 1, 0.85, 0.35)
+                GameTooltip:AddLine("Source: " .. GetStepSourceText(st), 0.7, 0.85, 1.0, true)
+                local stTip = GetStepTip(st)
+                if stTip ~= "" then
+                    GameTooltip:AddLine(" ")
+                    GameTooltip:AddLine(stTip, 0.92, 0.92, 0.85, true)
+                end
+                if #rMats > 0 then GameTooltip:AddLine(" ") end
                 for _, m in ipairs(rMats) do
                     local mIc = ns.UI.FormatInlineIcon and ns.UI:FormatInlineIcon(SafeGetItemIcon(m.id), 14) or ""
                     local have = SafeGetItemCount(m.id)
@@ -1278,25 +1520,33 @@ local function RefreshCraftingView()
             row:SetScript("OnLeave", function() GameTooltip:Hide() end)
         end
 
-        local adjQty, adjMats, isPartial = GetAdjustedCraftStep(step, curSkill, knowsProf)
+        local isFishStep = (step.stepProf == "Fishing")
+        local stepSkill = isFishStep and fishSkill or curSkill
+        local stepMax = isFishStep and fishMax or curMax
+        local stepKnows = isFishStep and knowsFish or knowsProf
+        local adjQty, adjMats, isPartial = GetAdjustedCraftStep(step, stepSkill, stepKnows)
         row._stepIdx = i
         row._step = step
         row._adjQty = adjQty
         row._adjMats = adjMats
         row._isPartial = isPartial
         local firstMatID = step.mats and step.mats[1] and step.mats[1].id
-        row.iconHolder.tex:SetTexture(firstMatID and SafeGetItemIcon(firstMatID) or (ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[selectedCraftProf]) or 134400)
+        local fallbackIcon = (isFishStep and ns.UI.PROF_ICONS and ns.UI.PROF_ICONS["Fishing"]) or (ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[selectedCraftProf]) or 134400
+        row.iconHolder.tex:SetTexture(firstMatID and SafeGetItemIcon(firstMatID) or fallbackIcon)
 
         local isSelected = (i == selectedStepIndex)
         local isDone, isCurrent
-        if step.reqMaxSkill then
+        if isCookCombo then
+            isDone = IsComboStepDone(step, curSkill, curMax, knowsProf, fishSkill, fishMax, knowsFish)
+            isCurrent = (i == activeIdx)
+        elseif step.reqMaxSkill then
             isDone = (pInfo ~= nil and curMax >= step.reqMaxSkill)
             isCurrent = (pInfo ~= nil and curSkill >= step.min and curMax < step.reqMaxSkill) or (i == activeIdx)
         else
             isDone = (pInfo ~= nil and curSkill >= step.max)
             isCurrent = (i == activeIdx) or (pInfo ~= nil and curSkill >= step.min and curSkill < step.max)
         end
-        ns.UI:SetBackdropColors(row, isSelected and ns.UI.COLORS.active or ns.UI.COLORS.card, isSelected and ns.UI.COLORS.gold or ns.UI.COLORS.borderSoft)
+        ns.UI:SetBackdropColors(row, isSelected and ns.UI.COLORS.active or ns.UI.COLORS.card, isSelected and ns.UI.COLORS.gold or (isFishStep and { 0.22, 0.52, 0.68, 0.85 } or ns.UI.COLORS.borderSoft))
 
         local tag = isDone and "|cff44dd66" or (isCurrent and "|cffffd700" or "|cffcccccc")
         if step.reqMaxSkill then
@@ -1304,15 +1554,20 @@ local function RefreshCraftingView()
         else
             row.range:SetText(string.format("%s%d - %d|r", tag, step.min, step.max))
         end
-        local rowQtyText = isPartial and string.format("~x%d left", adjQty) or string.format("x%d", adjQty)
-        row.title:SetText(string.format("%s  %s%s", step.name, rowQtyText, isCurrent and "  |cffffd700[You are here]|r" or ""))
-        row.source:SetText(GetFactionSource(step.source))
+        local profPrefix = isCookCombo and (isFishStep and "|cff44ddff[Fish]|r " or "|cffe6c052[Cook]|r ") or ""
+        local rowQtyText = ""
+        if not isFishStep then
+            rowQtyText = isPartial and string.format("  ~x%d left", adjQty) or string.format("  x%d", adjQty)
+        end
+        row.title:SetText(string.format("%s%s%s%s", profPrefix, step.name, rowQtyText, isCurrent and "  |cffffd700[You are here]|r" or ""))
+        row.source:SetText(GetStepSourceText(step))
         if row.favBtn then
-            local isFav = ns.IsFavoriteRecipe and ns:IsFavoriteRecipe(selectedCraftProf, step.name) or false
+            local favProf = step.stepProf or selectedCraftProf
+            local isFav = ns.IsFavoriteRecipe and ns:IsFavoriteRecipe(favProf, step.name) or false
             row.favBtn._isFav = isFav
             row.favBtn._favEntry = {
-                name = step.name, prof = selectedCraftProf, mats = step.mats,
-                source = GetFactionSource(step.source), skill = step.min,
+                name = step.name, prof = favProf, mats = step.mats,
+                source = GetStepSourceText(step), skill = step.min,
                 icon = firstMatID and SafeGetItemIcon(firstMatID) or nil,
             }
             if isFav then
@@ -1732,6 +1987,47 @@ local function BuildProfessionsTab(parent)
     ns.UI:ApplyBackdrop(craftingView.trainersTabBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
     craftingView.trainersTabBtn.txt = craftingView.trainersTabBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); craftingView.trainersTabBtn.txt:SetPoint("CENTER"); craftingView.trainersTabBtn.txt:SetText("Trainers")
     craftingView.trainersTabBtn:SetScript("OnClick", function() craftInnerTab = "TRAINERS"; RefreshCraftingView() end)
+
+    -- Cooking-only guide mode toggle: [Standard] | [With Fishing]
+    craftingView.cookStdBtn = CreateFrame("Button", nil, craftingView, BackdropTemplateMixin and "BackdropTemplate")
+    craftingView.cookStdBtn:SetSize(78, 22); craftingView.cookStdBtn:SetPoint("LEFT", craftingView.trainersTabBtn, "RIGHT", 16, 0)
+    ns.UI:ApplyBackdrop(craftingView.cookStdBtn, ns.UI.COLORS.active, ns.UI.COLORS.gold, 6)
+    craftingView.cookStdBtn.txt = craftingView.cookStdBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    craftingView.cookStdBtn.txt:SetPoint("CENTER"); craftingView.cookStdBtn.txt:SetText("Standard")
+    craftingView.cookStdBtn:SetScript("OnClick", function()
+        SetCookingGuideMode("STANDARD")
+        craftInnerTab = "GUIDE"
+        selectedStepIndex = nil
+        RefreshCraftingView()
+    end)
+    craftingView.cookStdBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText("Standard Cooking Guide (1-300)", 1, 0.85, 0.35)
+        GameTooltip:AddLine("Fastest solo Cooking guide — buy fish/meat from AH without leveling Fishing.", 0.85, 0.85, 0.85, true)
+        GameTooltip:Show()
+    end)
+    craftingView.cookStdBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    craftingView.cookStdBtn:Hide()
+
+    craftingView.cookComboBtn = CreateFrame("Button", nil, craftingView, BackdropTemplateMixin and "BackdropTemplate")
+    craftingView.cookComboBtn:SetSize(96, 22); craftingView.cookComboBtn:SetPoint("LEFT", craftingView.cookStdBtn, "RIGHT", 4, 0)
+    ns.UI:ApplyBackdrop(craftingView.cookComboBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
+    craftingView.cookComboBtn.txt = craftingView.cookComboBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    craftingView.cookComboBtn.txt:SetPoint("CENTER"); craftingView.cookComboBtn.txt:SetText("With Fishing")
+    craftingView.cookComboBtn:SetScript("OnClick", function()
+        SetCookingGuideMode("COMBO")
+        craftInnerTab = "GUIDE"
+        selectedStepIndex = nil
+        RefreshCraftingView()
+    end)
+    craftingView.cookComboBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText("Cooking + Fishing Combo Guide (1-300)", 0.35, 0.90, 1.0)
+        GameTooltip:AddLine("Level Fishing and Cooking together 1-300 for free — every fish you catch feeds your next Cooking step!", 0.85, 0.85, 0.85, true)
+        GameTooltip:Show()
+    end)
+    craftingView.cookComboBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    craftingView.cookComboBtn:Hide()
 
     -- Non-secure base button + UIParent-parented secure spell overlay (keeps JimJimMainFrame 100% combat-closable!)
     craftingView.openProfBtn = CreateFrame("Button", nil, craftingView, BackdropTemplateMixin and "BackdropTemplate")
