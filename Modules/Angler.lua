@@ -140,6 +140,8 @@ local lastFishingLootStamp = 0
 local lastLureBtnID = false
 
 local isChannelingFishing = false
+local lootGraceUntil = 0 -- sparkles fix: brief post-reel grace window before flipping hotkey back to Cast
+local lootGraceToken = 0 -- sparkles fix: cancels stale grace timers
 local lastBindMode = nil
 local lastBindKey = nil
 local listeningForKey = false
@@ -512,12 +514,54 @@ local function RestoreSplashAudio(forceFromSaved, announce)
     end
 end
 
+--[[ presparkles fix
 local function RestoreSoftInteractCVar()
     if JimJimDB and JimJimDB.anglerSavedSoftInteract ~= nil then
         if InCombatLockdown and InCombatLockdown() then return false end
         SafeSetCVar("SoftTargetInteract", JimJimDB.anglerSavedSoftInteract)
         JimJimDB.anglerSavedSoftInteract = nil
         return true
+    end
+    return true
+end
+]]
+
+-- sparkles fix: cast-scoped SoftTargetInteract CVars so we never fight Sparkles / ForeverEarthSparkles / Leatrix while idle
+local SOFT_INTERACT_CAST_CVARS = {
+    SoftTargetInteract      = "3",  -- enable keyboard + mouseover soft-target interact
+    SoftTargetInteractArc   = "2",  -- wide cone so steep dock angles stay locked on bobber
+    SoftTargetInteractRange = "30", -- full fishing cast range
+}
+
+local function ApplyCastSoftInteractCVars()
+    if not JimJimDB then return end
+    if InCombatLockdown and InCombatLockdown() then return end
+    if not JimJimDB.anglerSavedSoftInteractCVars then
+        local saved = {}
+        for k in pairs(SOFT_INTERACT_CAST_CVARS) do
+            local cur = SafeGetCVar(k)
+            if cur ~= nil then saved[k] = cur end
+        end
+        JimJimDB.anglerSavedSoftInteractCVars = saved
+    end
+    for k, v in pairs(SOFT_INTERACT_CAST_CVARS) do
+        SafeSetCVar(k, v)
+    end
+end
+
+local function RestoreSoftInteractCVar()
+    if not JimJimDB then return true end
+    if InCombatLockdown and InCombatLockdown() then return false end
+    if JimJimDB.anglerSavedSoftInteractCVars then
+        for k, v in pairs(JimJimDB.anglerSavedSoftInteractCVars) do
+            SafeSetCVar(k, v)
+        end
+        JimJimDB.anglerSavedSoftInteractCVars = nil
+    end
+    -- Clean up legacy single-CVar backup if present from before sparkles fix
+    if JimJimDB.anglerSavedSoftInteract ~= nil then
+        SafeSetCVar("SoftTargetInteract", JimJimDB.anglerSavedSoftInteract)
+        JimJimDB.anglerSavedSoftInteract = nil
     end
     return true
 end
@@ -677,6 +721,7 @@ end
 
 local isReapplyingBind = false
 
+--[[ presparkles fix
 local function UpdateFishKeyBinding(force)
     if InCombatLockdown and InCombatLockdown() then return end
     if not keyOwner then
@@ -722,6 +767,67 @@ local function UpdateFishKeyBinding(force)
         end
         SetOverrideBindingSpell(keyOwner, true, key, spellName)
     else
+        RestoreSoftInteractCVar()
+    end
+    isReapplyingBind = false
+end
+]]
+
+-- sparkles fix: enforce SoftTargetInteract CVars ONLY while actively channeling/reeling,
+-- restore immediately on CAST/NONE, and hold a brief loot-safe grace window after reel-in
+local function UpdateFishKeyBinding(force)
+    if InCombatLockdown and InCombatLockdown() then return end
+    if not keyOwner then
+        keyOwner = CreateFrame("Frame", "JimJimAnglerKeyOwner", UIParent)
+    end
+
+    -- Self-heal stale channeling state (e.g. after zone transfer, mount, or silent interrupt)
+    if isChannelingFishing then
+        local chName = UnitChannelInfo and UnitChannelInfo("player")
+        if not chName then
+            isChannelingFishing = false
+            force = true
+        end
+    end
+
+    local db = GetDB()
+    local key = db.fishKey or "SPACE"
+    local shouldBind = Angler._enabled and db.spaceCast and (not listeningForKey)
+                       and widgetFrame and widgetFrame:IsShown()
+    local inLootGrace = (not isChannelingFishing) and (lootGraceUntil > GetTime())
+    local wantMode
+    if not shouldBind then
+        wantMode = "NONE"
+    elseif isChannelingFishing then
+        wantMode = "INTERACT"
+    elseif inLootGrace then
+        wantMode = "LOOT_GRACE"
+    else
+        wantMode = "CAST"
+    end
+
+    if (not force) and wantMode == lastBindMode and key == lastBindKey then return end
+    lastBindMode = wantMode
+    lastBindKey = key
+
+    isReapplyingBind = true
+    ClearOverrideBindings(keyOwner)
+    if wantMode == "INTERACT" then
+        ApplyCastSoftInteractCVars()
+        SetOverrideBinding(keyOwner, true, key, "INTERACTTARGET")
+    elseif wantMode == "LOOT_GRACE" then
+        -- Hold INTERACTTARGET briefly while auto-loot finishes so a bouncy press never re-casts & aborts loot
+        SetOverrideBinding(keyOwner, true, key, "INTERACTTARGET")
+    elseif wantMode == "CAST" then
+        RestoreSoftInteractCVar()
+        local spellName = GetFishingSpellName()
+        if castBtn then
+            castBtn:SetAttribute("type", "spell")
+            castBtn:SetAttribute("spell", spellName)
+        end
+        SetOverrideBindingSpell(keyOwner, true, key, spellName)
+    else
+        lootGraceUntil = 0
         RestoreSoftInteractCVar()
     end
     isReapplyingBind = false
@@ -1615,6 +1721,8 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
                 if not session.startTime then session.startTime = GetTime() end
                 Angler._lastCastStamp = GetTime()
                 isChannelingFishing = true
+                lootGraceUntil = 0 -- sparkles fix: new cast started cleanly
+                lootGraceToken = lootGraceToken + 1
 
                 local zName = GetCurrentZoneNames()
                 local zs = GetZoneStatsDB()
@@ -1638,7 +1746,25 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
                     db.lifetime.time = (db.lifetime.time or 0) + math.max(0, GetTime() - Angler._lastCastStamp)
                     Angler._lastCastStamp = nil
                 end
+                --[[ presparkles fix
                 UpdateFishKeyBinding(true)
+                ]]
+                -- sparkles fix: 0.45s loot-safe grace window on normal channel stop (cleared early on LOOT_CLOSED)
+                if event == "UNIT_SPELLCAST_CHANNEL_STOP" and C_Timer and C_Timer.After then
+                    lootGraceUntil = GetTime() + 0.45
+                    lootGraceToken = lootGraceToken + 1
+                    local myTok = lootGraceToken
+                    UpdateFishKeyBinding(true)
+                    C_Timer.After(0.46, function()
+                        if lootGraceToken == myTok and not isChannelingFishing then
+                            lootGraceUntil = 0
+                            UpdateFishKeyBinding(true)
+                        end
+                    end)
+                else
+                    lootGraceUntil = 0
+                    UpdateFishKeyBinding(true)
+                end
             end
         end
 
@@ -1655,6 +1781,22 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
             lastFishingLootStamp = GetTime()
         end
         fishingLootWindowOpen = false
+        -- sparkles fix: once fishing loot finishes, release the grace window promptly so next cast is snappy
+        if lootGraceUntil > GetTime() then
+            lootGraceToken = lootGraceToken + 1
+            local myTok = lootGraceToken
+            if C_Timer and C_Timer.After then
+                C_Timer.After(0.08, function()
+                    if lootGraceToken == myTok and not isChannelingFishing then
+                        lootGraceUntil = 0
+                        UpdateFishKeyBinding(true)
+                    end
+                end)
+            else
+                lootGraceUntil = 0
+                UpdateFishKeyBinding(true)
+            end
+        end
 
     elseif event == "CHAT_MSG_LOOT" then
         if issecretvalue and issecretvalue(arg1) then return end
@@ -1759,6 +1901,8 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
 
     elseif event == "PLAYER_REGEN_DISABLED" then
         StopKeyCapture()
+        lootGraceUntil = 0
+        lootGraceToken = lootGraceToken + 1
         if isChannelingFishing and Angler._lastCastStamp then
             db.lifetime.time = (db.lifetime.time or 0) + math.max(0, GetTime() - Angler._lastCastStamp)
             Angler._lastCastStamp = nil
@@ -1793,7 +1937,7 @@ function Angler:OnEnable()
     if JimJimDB and JimJimDB.anglerSavedCVars then
         RestoreSplashAudio(true)
     end
-    if JimJimDB and JimJimDB.anglerSavedSoftInteract ~= nil then
+    if JimJimDB and (JimJimDB.anglerSavedSoftInteractCVars ~= nil or JimJimDB.anglerSavedSoftInteract ~= nil) then
         RestoreSoftInteractCVar()
     end
     pendingCombatCleanup = false
@@ -1836,6 +1980,8 @@ function Angler:OnDisable()
     StopKeyCapture()
     RestoreSplashAudio(true)
     isChannelingFishing = false
+    lootGraceUntil = 0
+    lootGraceToken = lootGraceToken + 1
     fishingLootWindowOpen = false
     lastBindMode = nil
     lastBindKey = nil
