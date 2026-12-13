@@ -121,6 +121,9 @@ local GEAR_SLOTS = { 16, 17, 1, 10, 8, 5 }
 
 local session = {
     startTime = nil,
+    activeSeconds = 0,
+    lastActivityStamp = nil,
+    lastTickStamp = nil,
     skillUps = 0,
     catches = 0,
     vendorValue = 0,
@@ -149,6 +152,8 @@ local extravaganzaTicker = nil
 local extravaganzaToast = nil
 
 local anglerPanel, widgetFrame, castBtn, lureBtn, keyOwner, keyBindBtn
+local widgetUnsparkleCB, panelUnsparkleCB
+local IsFishingPoleEquipped, RefreshAnglerUI
 local subPanels, subNavBtns, codexFilterBtns = {}, {}, {}
 local codexRows, nearbyRows = {}, {}
 
@@ -167,6 +172,8 @@ local function GetDB()
         catchSound = true,
         lureAlert = true,
         extravaganzaAlerts = true,
+        unsparkle = true,
+        prevSessionTime = 0,
         spaceCast = true,
         fishKey = "SPACE",
         lifetime = { time = 0, catches = 0, vendor = 0, ah = 0 },
@@ -180,10 +187,61 @@ local function GetDB()
     if JimJimCharDB.angler.extravaganzaAlerts == nil then
         JimJimCharDB.angler.extravaganzaAlerts = true
     end
+    if JimJimCharDB.angler.unsparkle == nil then
+        JimJimCharDB.angler.unsparkle = true
+    end
+    if JimJimCharDB.angler.prevSessionTime == nil then
+        JimJimCharDB.angler.prevSessionTime = 0
+    end
     if not JimJimCharDB.angler.fishKey or JimJimCharDB.angler.fishKey == "" then
         JimJimCharDB.angler.fishKey = "SPACE"
     end
     return JimJimCharDB.angler
+end
+
+local function IsActivelyFishing(now)
+    now = now or GetTime()
+    if isChannelingFishing then return true end
+    if session.lastActivityStamp and (now - session.lastActivityStamp) <= 45 then
+        if widgetFrame and widgetFrame:IsShown() then return true end
+        if IsFishingPoleEquipped and IsFishingPoleEquipped() then return true end
+    end
+    return false
+end
+
+local function TickSessionTimer()
+    local now = GetTime()
+    if session.lastTickStamp then
+        local dt = now - session.lastTickStamp
+        if dt > 0 and dt <= 5 and IsActivelyFishing(now) then
+            session.activeSeconds = (session.activeSeconds or 0) + dt
+        end
+    end
+    session.lastTickStamp = now
+end
+
+local function MarkFishingActivity()
+    local now = GetTime()
+    if not session.startTime then session.startTime = now end
+    session.lastActivityStamp = now
+    if not session.lastTickStamp then session.lastTickStamp = now end
+end
+
+local function StartNewFishingSession()
+    TickSessionTimer()
+    local db = GetDB()
+    if (session.activeSeconds or 0) >= 1 then
+        db.prevSessionTime = math.floor(session.activeSeconds + 0.5)
+    end
+    session.startTime = nil
+    session.activeSeconds = 0
+    session.lastActivityStamp = nil
+    session.lastTickStamp = nil
+    session.skillUps = 0
+    session.catches = 0
+    session.vendorValue = 0
+    session.ahValue = 0
+    session.lastCatch = "--"
 end
 
 local function GetZoneStatsDB()
@@ -219,7 +277,7 @@ local function GetFishingSkill()
     return 0, 0
 end
 
-local function IsFishingPoleEquipped()
+IsFishingPoleEquipped = function()
     local mhID = GetInventoryItemID("player", 16)
     if not mhID or not C_Item or not C_Item.GetItemInfo then return false end
     local _, _, _, _, _, _, itemSubType = C_Item.GetItemInfo(mhID)
@@ -773,8 +831,7 @@ local function UpdateFishKeyBinding(force)
 end
 ]]
 
--- sparkles fix: enforce SoftTargetInteract CVars ONLY while actively channeling/reeling,
--- restore immediately on CAST/NONE, and hold a brief loot-safe grace window after reel-in
+-- sparkles fix (Un-sparkle ON by default) vs presparkles fix (fast recast when Un-sparkle is OFF)
 local function UpdateFishKeyBinding(force)
     if InCombatLockdown and InCombatLockdown() then return end
     if not keyOwner then
@@ -791,10 +848,11 @@ local function UpdateFishKeyBinding(force)
     end
 
     local db = GetDB()
+    local useUnsparkle = (db.unsparkle ~= false)
     local key = db.fishKey or "SPACE"
     local shouldBind = Angler._enabled and db.spaceCast and (not listeningForKey)
                        and widgetFrame and widgetFrame:IsShown()
-    local inLootGrace = (not isChannelingFishing) and (lootGraceUntil > GetTime())
+    local inLootGrace = useUnsparkle and (not isChannelingFishing) and (lootGraceUntil > GetTime())
     local wantMode
     if not shouldBind then
         wantMode = "NONE"
@@ -813,13 +871,31 @@ local function UpdateFishKeyBinding(force)
     isReapplyingBind = true
     ClearOverrideBindings(keyOwner)
     if wantMode == "INTERACT" then
-        ApplyCastSoftInteractCVars()
+        if useUnsparkle then
+            -- sparkles fix: cast-scoped SoftTargetInteract CVars
+            ApplyCastSoftInteractCVars()
+        else
+            -- presparkles fix: lightweight persistent SoftTargetInteract = 3
+            if JimJimDB and JimJimDB.anglerSavedSoftInteract == nil then
+                JimJimDB.anglerSavedSoftInteract = SafeGetCVar("SoftTargetInteract")
+                SafeSetCVar("SoftTargetInteract", "3")
+            end
+        end
         SetOverrideBinding(keyOwner, true, key, "INTERACTTARGET")
     elseif wantMode == "LOOT_GRACE" then
-        -- Hold INTERACTTARGET briefly while auto-loot finishes so a bouncy press never re-casts & aborts loot
+        -- sparkles fix: hold INTERACTTARGET briefly while auto-loot finishes so a bouncy press never aborts loot
         SetOverrideBinding(keyOwner, true, key, "INTERACTTARGET")
     elseif wantMode == "CAST" then
-        RestoreSoftInteractCVar()
+        if useUnsparkle then
+            -- sparkles fix: release SoftTargetInteract CVars immediately between casts
+            RestoreSoftInteractCVar()
+        else
+            -- presparkles fix: keep SoftTargetInteract = 3 active for instant rapid recasting
+            if JimJimDB and JimJimDB.anglerSavedSoftInteract == nil then
+                JimJimDB.anglerSavedSoftInteract = SafeGetCVar("SoftTargetInteract")
+                SafeSetCVar("SoftTargetInteract", "3")
+            end
+        end
         local spellName = GetFishingSpellName()
         if castBtn then
             castBtn:SetAttribute("type", "spell")
@@ -833,11 +909,26 @@ local function UpdateFishKeyBinding(force)
     isReapplyingBind = false
 end
 
+local function SetUnsparkleEnabled(enabled)
+    local db = GetDB()
+    db.unsparkle = enabled and true or false
+    lootGraceUntil = 0
+    lootGraceToken = lootGraceToken + 1
+    if widgetUnsparkleCB then widgetUnsparkleCB:SetChecked(db.unsparkle) end
+    if panelUnsparkleCB then panelUnsparkleCB:SetChecked(db.unsparkle) end
+    if not (InCombatLockdown and InCombatLockdown()) then
+        RestoreSoftInteractCVar()
+        lastBindMode = nil
+        UpdateFishKeyBinding(true)
+    end
+end
+
 -- =========================
 -- FLOATING FISHING WIDGET
 -- =========================
 local function RefreshWidget()
     if not widgetFrame or not widgetFrame:IsShown() then return end
+    TickSessionTimer()
     local db = GetDB()
     local skill, maxSkill = GetFishingSkill()
     widgetFrame.skillText:SetText(string.format("Fishing (%d / %d)", skill, maxSkill))
@@ -849,17 +940,16 @@ local function RefreshWidget()
         if lure then
             lureBtn:SetAttribute("type", "macro")
             lureBtn:SetAttribute("macrotext", "/use item:" .. lure.id .. "\n/use 16")
-            lureBtn.lbl:SetText("Lure +" .. lure.bonus)
             lureBtn:Enable()
         else
             lureBtn:SetAttribute("macrotext", "")
-            lureBtn.lbl:SetText("No Lure")
         end
     end
 
     local poleOn = IsFishingPoleEquipped()
     local hasEnchant, enchantMs = GetWeaponEnchantInfo()
-    if poleOn and hasEnchant and enchantMs then
+    local lureActive = (poleOn and hasEnchant and enchantMs) and true or false
+    if lureActive then
         Angler._hadLure = true
         widgetFrame.lureStatus:SetText(string.format("|cff44dd66Lure: %dm|r", math.ceil(enchantMs / 60000)))
     else
@@ -870,30 +960,48 @@ local function RefreshWidget()
         else
             Angler._hadLure = false
         end
-        widgetFrame.lureStatus:SetText(poleOn and "|cff888888No active lure|r" or "|cff888888Equip pole|r")
+        widgetFrame.lureStatus:SetText(poleOn and "|cffff6666No active lure|r" or "|cff888888Equip pole|r")
     end
 
-    widgetFrame.gearBtn.lbl:SetText(poleOn and "Combat" or "Pole")
+    if lureBtn then
+        local lureTxt = lure and ("Apply Lure +" .. lure.bonus) or "No Lure"
+        if lureActive then
+            ns.UI:SetBackdropColors(lureBtn, { 0.10, 0.28, 0.14, 0.96 }, { 0.28, 0.85, 0.40, 0.98 })
+            lureBtn.lbl:SetText("|cff66ff88" .. lureTxt .. "|r")
+        else
+            ns.UI:SetBackdropColors(lureBtn, { 0.30, 0.10, 0.10, 0.96 }, { 0.88, 0.28, 0.28, 0.98 })
+            lureBtn.lbl:SetText("|cffff8888" .. lureTxt .. "|r")
+        end
+    end
+
+    widgetFrame.gearBtn.lbl:SetText(poleOn and "Equip Combat" or "Equip Fishing")
 
     if splashActive then
         ns.UI:SetBackdropColors(widgetFrame.splashBtn, ns.UI.COLORS.active, ns.UI.COLORS.gold)
-        widgetFrame.splashBtn.lbl:SetText("|cffe6c052Splash|r")
+        widgetFrame.splashBtn.lbl:SetText("|cffe6c052Boost Splash SFX|r")
     else
         ns.UI:SetBackdropColors(widgetFrame.splashBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft)
-        widgetFrame.splashBtn.lbl:SetText("Splash")
+        widgetFrame.splashBtn.lbl:SetText("Boost Splash SFX")
     end
 
-    local elapsed = session.startTime and math.max(1, GetTime() - session.startTime) or 0
-    local gph = elapsed >= 5 and math.floor((session.ahValue / elapsed) * 3600) or 0
+    local activeSec = session.activeSeconds or 0
+    local gph = activeSec >= 5 and math.floor((session.ahValue / activeSec) * 3600) or 0
     widgetFrame.statsText:SetText(string.format(
         "Skill-ups: |cff44dd66+%d|r   Catches: |cffffffff%d|r\nValue: %s   Est: %s/hr",
         session.skillUps, session.catches, ns:FormatMoney(session.ahValue), ns:FormatMoney(gph)
     ))
+    if widgetFrame.timerText then
+        local stateTag = IsActivelyFishing() and "|cff44dd66*|r " or ""
+        local prevStr = (db.prevSessionTime and db.prevSessionTime > 0)
+            and ("   |cffaaaaaaPrev: " .. FormatClock(db.prevSessionTime) .. "|r") or ""
+        widgetFrame.timerText:SetText(string.format("%sSession: |cffffffff%s|r%s", stateTag, FormatClock(activeSec), prevStr))
+    end
     widgetFrame.lastCatch:SetText("Last: " .. session.lastCatch)
 
     local zoneName = GetCurrentZoneNames()
     widgetFrame.zoneLine:SetText("|cffe6c052" .. zoneName .. ":|r " .. GetTopZoneFishSummary(zoneName))
 
+    if widgetUnsparkleCB then widgetUnsparkleCB:SetChecked(db.unsparkle ~= false) end
     if keyBindBtn and not listeningForKey then
         keyBindBtn.txt:SetText(FormatKeyName(db.fishKey))
     end
@@ -906,7 +1014,7 @@ local function CreateFishingWidget()
 
     local db = GetDB()
     local f = CreateFrame("Frame", "JimJimFishingWidget", UIParent, BackdropTemplateMixin and "BackdropTemplate")
-    f:SetSize(300, 174)
+    f:SetSize(324, 244)
     f:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -30, -140)
     f:SetFrameStrata("MEDIUM")
     f:SetToplevel(true)
@@ -948,33 +1056,34 @@ local function CreateFishingWidget()
         UpdateFishKeyBinding()
     end)
 
+    -- 2x2 Action Button Grid (roomy, full labels)
     castBtn = CreateFrame("Button", "JimJimAnglerCastBtn", f, "SecureActionButtonTemplate,BackdropTemplate")
-    castBtn:SetSize(64, 26)
-    castBtn:SetPoint("TOPLEFT", 10, -34)
+    castBtn:SetSize(148, 26)
+    castBtn:SetPoint("TOPLEFT", 11, -32)
     castBtn:RegisterForClicks("AnyDown", "AnyUp")
     castBtn:SetAttribute("type", "spell")
     castBtn:SetAttribute("spell", GetFishingSpellName())
     ns.UI:ApplyBackdrop(castBtn, { 0.14, 0.24, 0.34, 0.95 }, { 0.35, 0.65, 0.95, 0.95 }, 8)
     local ct = castBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
     ct:SetPoint("CENTER")
-    ct:SetText("Cast")
+    ct:SetText("Cast Line")
 
     lureBtn = CreateFrame("Button", "JimJimAnglerLureBtn", f, "SecureActionButtonTemplate,BackdropTemplate")
-    lureBtn:SetSize(74, 26)
-    lureBtn:SetPoint("LEFT", castBtn, "RIGHT", 5, 0)
+    lureBtn:SetSize(148, 26)
+    lureBtn:SetPoint("LEFT", castBtn, "RIGHT", 6, 0)
     lureBtn:RegisterForClicks("AnyDown", "AnyUp")
-    ns.UI:ApplyBackdrop(lureBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
+    ns.UI:ApplyBackdrop(lureBtn, { 0.30, 0.10, 0.10, 0.96 }, { 0.88, 0.28, 0.28, 0.98 }, 8)
     lureBtn.lbl = lureBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     lureBtn.lbl:SetPoint("CENTER")
-    lureBtn.lbl:SetText("Lure")
+    lureBtn.lbl:SetText("Apply Lure")
 
     f.gearBtn = CreateFrame("Button", nil, f, BackdropTemplateMixin and "BackdropTemplate")
-    f.gearBtn:SetSize(64, 26)
-    f.gearBtn:SetPoint("LEFT", lureBtn, "RIGHT", 5, 0)
+    f.gearBtn:SetSize(148, 26)
+    f.gearBtn:SetPoint("TOPLEFT", castBtn, "BOTTOMLEFT", 0, -5)
     ns.UI:ApplyBackdrop(f.gearBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
     f.gearBtn.lbl = f.gearBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     f.gearBtn.lbl:SetPoint("CENTER")
-    f.gearBtn.lbl:SetText("Gear")
+    f.gearBtn.lbl:SetText("Equip Fishing")
     f.gearBtn:SetScript("OnClick", function()
         if InCombatLockdown and InCombatLockdown() then return end
         if IsFishingPoleEquipped() then
@@ -987,12 +1096,12 @@ local function CreateFishingWidget()
     end)
 
     f.splashBtn = CreateFrame("Button", nil, f, BackdropTemplateMixin and "BackdropTemplate")
-    f.splashBtn:SetSize(62, 26)
-    f.splashBtn:SetPoint("LEFT", f.gearBtn, "RIGHT", 5, 0)
+    f.splashBtn:SetSize(148, 26)
+    f.splashBtn:SetPoint("LEFT", f.gearBtn, "RIGHT", 6, 0)
     ns.UI:ApplyBackdrop(f.splashBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
     f.splashBtn.lbl = f.splashBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     f.splashBtn.lbl:SetPoint("CENTER")
-    f.splashBtn.lbl:SetText("Splash")
+    f.splashBtn.lbl:SetText("Boost Splash SFX")
     f.splashBtn:SetScript("OnClick", function()
         if splashActive then RestoreSplashAudio(false, true) else EnableLouderSplash(true) end
         RefreshWidget()
@@ -1000,7 +1109,7 @@ local function CreateFishingWidget()
     f.splashBtn:SetScript("OnEnter", function(self)
         local curDB = GetDB()
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:SetText("Louder Splash Audio", 1, 0.85, 0.35)
+        GameTooltip:SetText("Boost Splash SFX", 1, 0.85, 0.35)
         if curDB.boostSplashSfx then
             GameTooltip:AddLine("Mutes Music, Ambience & Dialog and boosts SFX to 100%.", 0.85, 0.85, 0.85, true)
         else
@@ -1012,20 +1121,64 @@ local function CreateFishingWidget()
     f.splashBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     f.statsText = f:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    f.statsText:SetPoint("TOPLEFT", 12, -68)
+    f.statsText:SetPoint("TOPLEFT", 12, -96)
     f.statsText:SetJustifyH("LEFT")
 
+    f.timerText = f:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    f.timerText:SetPoint("TOPLEFT", 12, -126)
+    f.timerText:SetWidth(232)
+    f.timerText:SetJustifyH("LEFT")
+    f.timerText:SetWordWrap(false)
+
+    local newSessBtn = CreateFrame("Button", nil, f, BackdropTemplateMixin and "BackdropTemplate")
+    newSessBtn:SetSize(64, 18)
+    newSessBtn:SetPoint("TOPRIGHT", -11, -124)
+    ns.UI:ApplyBackdrop(newSessBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
+    local nst = newSessBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    nst:SetPoint("CENTER"); nst:SetText("New Sess")
+    newSessBtn:SetScript("OnClick", function()
+        StartNewFishingSession()
+        RefreshWidget()
+        RefreshAnglerUI()
+    end)
+    newSessBtn:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText("Start New Fishing Session", 1, 0.85, 0.35)
+        GameTooltip:AddLine("Saves your current session length as Previous Session and resets session counters.", 0.85, 0.85, 0.85, true)
+        GameTooltip:Show()
+    end)
+    newSessBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
     f.lastCatch = f:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    f.lastCatch:SetPoint("TOPLEFT", 12, -98)
-    f.lastCatch:SetWidth(276)
+    f.lastCatch:SetPoint("TOPLEFT", 12, -146)
+    f.lastCatch:SetWidth(300)
     f.lastCatch:SetJustifyH("LEFT")
     f.lastCatch:SetWordWrap(false)
 
     f.zoneLine = f:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    f.zoneLine:SetPoint("TOPLEFT", 12, -114)
-    f.zoneLine:SetWidth(276)
+    f.zoneLine:SetPoint("TOPLEFT", 12, -162)
+    f.zoneLine:SetWidth(300)
     f.zoneLine:SetJustifyH("LEFT")
     f.zoneLine:SetWordWrap(false)
+
+    widgetUnsparkleCB = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+    widgetUnsparkleCB:SetSize(20, 20)
+    widgetUnsparkleCB:SetPoint("BOTTOMLEFT", 10, 32)
+    widgetUnsparkleCB:SetChecked(db.unsparkle ~= false)
+    local usLbl = widgetUnsparkleCB:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    usLbl:SetPoint("LEFT", widgetUnsparkleCB, "RIGHT", 4, 0)
+    usLbl:SetText("Un-sparkle (sparkle addon fix)")
+    widgetUnsparkleCB:SetScript("OnClick", function(self)
+        SetUnsparkleEnabled(self:GetChecked())
+    end)
+    widgetUnsparkleCB:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText("Un-sparkle Compatibility Mode", 1, 0.85, 0.35)
+        GameTooltip:AddLine("ON (Default): Cast-scoped soft-target CVars + brief post-reel grace window to prevent conflicts with Sparkles / Leatrix Plus.", 0.85, 0.85, 0.85, true)
+        GameTooltip:AddLine("OFF: Instant rapid recast mode (no post-reel delay; best if you don't use sparkle addons).", 0.65, 0.90, 0.65, true)
+        GameTooltip:Show()
+    end)
+    widgetUnsparkleCB:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     local keyCB = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
     keyCB:SetSize(20, 20)
@@ -1041,7 +1194,7 @@ local function CreateFishingWidget()
     end)
 
     keyBindBtn = CreateFrame("Button", nil, f, BackdropTemplateMixin and "BackdropTemplate")
-    keyBindBtn:SetSize(112, 22)
+    keyBindBtn:SetSize(116, 22)
     keyBindBtn:SetPoint("BOTTOMRIGHT", -10, 8)
     keyBindBtn:EnableKeyboard(false)
     if keyBindBtn.SetPropagateKeyboardInput then
@@ -1146,6 +1299,8 @@ local function CreateFishingWidget()
         end)
     end)
     f:SetScript("OnHide", function()
+        TickSessionTimer()
+        session.lastTickStamp = nil
         StopKeyCapture()
         RestoreSplashAudio()
         UpdateFishKeyBinding()
@@ -1190,7 +1345,7 @@ end
 -- =========================
 -- ANGLER TAB UI (inside Professions -> Angler)
 -- =========================
-local function RefreshAnglerUI()
+RefreshAnglerUI = function()
     if not anglerPanel or not anglerPanel:IsShown() then return end
 
     local db = GetDB()
@@ -1217,16 +1372,21 @@ local function RefreshAnglerUI()
     end
 
     if activeAnglerSub == "SESSION" and subPanels.SESSION then
+        TickSessionTimer()
         local p = subPanels.SESSION
-        local elapsed = session.startTime and (GetTime() - session.startTime) or 0
-        local fph = elapsed >= 5 and math.floor((session.catches / elapsed) * 3600) or 0
+        local activeSec = session.activeSeconds or 0
+        local fph = activeSec >= 5 and math.floor((session.catches / activeSec) * 3600) or 0
         local skill, maxSkill = GetFishingSkill()
-        p.cards.time:SetText(FormatClock(elapsed))
+        p.cards.time:SetText(FormatClock(activeSec))
         p.cards.catches:SetText(tostring(session.catches))
         p.cards.fph:SetText(tostring(fph))
         p.cards.skill:SetText(string.format("%d / %d (+%d)", skill, maxSkill, session.skillUps))
         p.cards.vendor:SetText(ns:FormatMoney(session.vendorValue))
         p.cards.ah:SetText(ns:FormatMoney(session.ahValue))
+        if p.cards.prevTime then
+            local pt = db.prevSessionTime or 0
+            p.cards.prevTime:SetText(pt > 0 and FormatClock(pt) or "--")
+        end
 
     elseif activeAnglerSub == "LIFETIME" and subPanels.LIFETIME then
         local p = subPanels.LIFETIME
@@ -1487,13 +1647,24 @@ local function BuildAnglerUI(host)
     local sp = CreateFrame("Frame", nil, content)
     sp:SetAllPoints()
     sp.cards = {
-        time    = CreateStatBox(sp, "TIME FISHING",    0,   0,   230, 56),
-        catches = CreateStatBox(sp, "CATCHES",         240, 0,   230, 56),
-        fph     = CreateStatBox(sp, "FISH PER HOUR",   480, 0,   230, 56),
-        skill   = CreateStatBox(sp, "FISHING SKILL",   0,   -66, 230, 56),
-        vendor  = CreateStatBox(sp, "WORTH AT VENDOR", 240, -66, 230, 56),
-        ah      = CreateStatBox(sp, "WORTH ON AH",     480, -66, 230, 56),
+        time     = CreateStatBox(sp, "ACTIVE FISHING TIME", 0,   0,    230, 56),
+        catches  = CreateStatBox(sp, "CATCHES",             240, 0,    230, 56),
+        fph      = CreateStatBox(sp, "FISH PER HOUR",       480, 0,    230, 56),
+        skill    = CreateStatBox(sp, "FISHING SKILL",       0,   -66,  230, 56),
+        vendor   = CreateStatBox(sp, "WORTH AT VENDOR",     240, -66,  230, 56),
+        ah       = CreateStatBox(sp, "WORTH ON AH",         480, -66,  230, 56),
+        prevTime = CreateStatBox(sp, "PREVIOUS SESSION",    0,   -132, 230, 56),
     }
+    local newSessTabBtn = CreateFrame("Button", nil, sp, BackdropTemplateMixin and "BackdropTemplate")
+    newSessTabBtn:SetSize(140, 26); newSessTabBtn:SetPoint("TOPLEFT", 240, -146)
+    ns.UI:ApplyBackdrop(newSessTabBtn, { 0.14, 0.24, 0.34, 0.95 }, { 0.35, 0.65, 0.95, 0.95 }, 8)
+    local nstt = newSessTabBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    nstt:SetPoint("CENTER"); nstt:SetText("Start New Session")
+    newSessTabBtn:SetScript("OnClick", function()
+        StartNewFishingSession()
+        RefreshWidget()
+        RefreshAnglerUI()
+    end)
     subPanels.SESSION = sp
 
     local lp = CreateFrame("Frame", nil, content)
@@ -1684,6 +1855,16 @@ local function BuildAnglerUI(host)
     AddSoundCB("Play chime when you catch a fish", "catchSound", -90, 0, true)
     AddSoundCB("Warn when your lure expires", "lureAlert", -120, 0, true)
     AddSoundCB("STV Fishing Extravaganza alerts (1 hr, 20 min, and 3 min before 14:00 Sunday)", "extravaganzaAlerts", -150, 0, true)
+
+    panelUnsparkleCB = CreateFrame("CheckButton", nil, sndp, "UICheckButtonTemplate")
+    panelUnsparkleCB:SetSize(22, 22); panelUnsparkleCB:SetPoint("TOPLEFT", 0, -184)
+    panelUnsparkleCB:SetChecked(db.unsparkle ~= false)
+    local pusLbl = panelUnsparkleCB:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    pusLbl:SetPoint("LEFT", panelUnsparkleCB, "RIGHT", 4, 0)
+    pusLbl:SetText("Un-sparkle (fix Sparkles / Leatrix hotkey conflicts; uncheck for instant rapid recast)")
+    panelUnsparkleCB:SetScript("OnClick", function(self)
+        SetUnsparkleEnabled(self:GetChecked())
+    end)
     subPanels.SOUNDS = sndp
 
     RefreshAnglerUI()
@@ -1718,7 +1899,8 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
         end
         if spellName and string.lower(spellName):find("fishing", 1, true) then
             if not isChannelingFishing then
-                if not session.startTime then session.startTime = GetTime() end
+                MarkFishingActivity()
+                TickSessionTimer()
                 Angler._lastCastStamp = GetTime()
                 isChannelingFishing = true
                 lootGraceUntil = 0 -- sparkles fix: new cast started cleanly
@@ -1746,11 +1928,10 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
                     db.lifetime.time = (db.lifetime.time or 0) + math.max(0, GetTime() - Angler._lastCastStamp)
                     Angler._lastCastStamp = nil
                 end
-                --[[ presparkles fix
-                UpdateFishKeyBinding(true)
-                ]]
-                -- sparkles fix: 0.45s loot-safe grace window on normal channel stop (cleared early on LOOT_CLOSED)
-                if event == "UNIT_SPELLCAST_CHANNEL_STOP" and C_Timer and C_Timer.After then
+                MarkFishingActivity()
+                TickSessionTimer()
+                if (db.unsparkle ~= false) and event == "UNIT_SPELLCAST_CHANNEL_STOP" and C_Timer and C_Timer.After then
+                    -- sparkles fix: 0.45s loot-safe grace window on normal channel stop (cleared early on LOOT_CLOSED)
                     lootGraceUntil = GetTime() + 0.45
                     lootGraceToken = lootGraceToken + 1
                     local myTok = lootGraceToken
@@ -1762,6 +1943,7 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
                         end
                     end)
                 else
+                    -- presparkles fix: instant recast mode (0ms delay)
                     lootGraceUntil = 0
                     UpdateFishKeyBinding(true)
                 end
@@ -1824,7 +2006,8 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
         local qty = tonumber(arg1:match("|h|rx(%d+)") or arg1:match("x(%d+)%.?$")) or 1
         local itemName = ns:SafeGetItemInfo(itemID) or ("Item #" .. itemID)
 
-        if not session.startTime then session.startTime = now - 5 end
+        MarkFishingActivity()
+        TickSessionTimer()
         local ah, vendor = GetItemPrice(itemID, link)
         session.catches = session.catches + qty
         session.vendorValue = session.vendorValue + (vendor * qty)
@@ -1925,6 +2108,10 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
         UpdateFishKeyBinding()
 
     elseif event == "PLAYER_LOGOUT" then
+        TickSessionTimer()
+        if (session.activeSeconds or 0) >= 10 then
+            db.prevSessionTime = math.floor(session.activeSeconds + 0.5)
+        end
         RestoreSplashAudio(true)
         RestoreSoftInteractCVar()
     end
