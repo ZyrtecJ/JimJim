@@ -152,6 +152,7 @@ local extravaganzaTicker = nil
 local extravaganzaToast = nil
 
 local anglerPanel, widgetFrame, castBtn, lureBtn, keyOwner, keyBindBtn
+local anglerSecureOverlay, anglerSecureOwner
 local widgetUnsparkleCB, panelUnsparkleCB
 local IsFishingPoleEquipped, RefreshAnglerUI
 local subPanels, subNavBtns, codexFilterBtns = {}, {}, {}
@@ -738,6 +739,8 @@ local function EquipGearSet(targetKey, weaponsOnly)
 
     local slotsToSwap = weaponsOnly and { 16, 17 } or GEAR_SLOTS
     local swappedAny = false
+    local swappedMHFrom2H = false
+    local wantOH = set[17]
     swapToken = swapToken + 1
     local myToken = swapToken
     isAutoSwapping = true
@@ -746,20 +749,119 @@ local function EquipGearSet(targetKey, weaponsOnly)
         if wantID and GetInventoryItemID("player", slot) ~= wantID then
             local bag, bagSlot = FindItemInBags(wantID)
             if bag and bagSlot then
+                local wasPole = (slot == 16) and IsFishingPoleEquipped()
                 local ok = pcall(function()
                     ClearCursor()
                     C_Container.PickupContainerItem(bag, bagSlot)
                     EquipCursorItem(slot)
                     ClearCursor()
                 end)
-                if ok then swappedAny = true end
+                if ok then
+                    swappedAny = true
+                    if wasPole then swappedMHFrom2H = true end
+                end
             end
         end
+    end
+    -- When swapping from a 2H Fishing Pole to Dual-Wield (MH + OH) in combat,
+    -- retry slot 17 briefly once slot 16 frees the off-hand slot.
+    if swappedMHFrom2H and wantOH and GetInventoryItemID("player", 17) ~= wantOH and C_Timer and C_Timer.After then
+        C_Timer.After(0.08, function()
+            if GetInventoryItemID("player", 17) == wantOH then return end
+            local bag, bagSlot = FindItemInBags(wantOH)
+            if bag and bagSlot then
+                pcall(function()
+                    ClearCursor()
+                    C_Container.PickupContainerItem(bag, bagSlot)
+                    EquipCursorItem(17)
+                    ClearCursor()
+                end)
+            end
+        end)
     end
     C_Timer.After(0.45, function()
         if swapToken == myToken then isAutoSwapping = false end
     end)
     return swappedAny
+end
+
+-- Single UIParent-parented SecureActionButton overlay for Cast Line & Apply Lure
+-- Keeps JimJimFishingWidget 100% free of protected children so it ALWAYS closes cleanly in combat!
+local function HideAnglerSecureOverlay()
+    anglerSecureOwner = nil
+    if anglerSecureOverlay and not (InCombatLockdown and InCombatLockdown()) then
+        anglerSecureOverlay:ClearAllPoints()
+        anglerSecureOverlay:Hide()
+    end
+end
+
+local function EnsureAnglerSecureOverlay()
+    if anglerSecureOverlay then return anglerSecureOverlay end
+    local ov = CreateFrame("Button", "JimJimAnglerSecureOverlay", UIParent, "SecureActionButtonTemplate")
+    ov:SetFrameStrata("MEDIUM")
+    ov:RegisterForClicks("AnyDown", "AnyUp")
+    ov:Hide()
+
+    local hl = ov:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 0.92, 0.60, 0.14)
+
+    ov:SetScript("OnLeave", function()
+        GameTooltip:Hide()
+        HideAnglerSecureOverlay()
+    end)
+    ov:SetScript("OnEnter", function(self)
+        if self._ttTitle then
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText(self._ttTitle, 1, 0.85, 0.35)
+            if self._ttBody then GameTooltip:AddLine(self._ttBody, 0.85, 0.85, 0.85, true) end
+            GameTooltip:Show()
+        end
+    end)
+
+    anglerSecureOverlay = ov
+    return ov
+end
+
+local function BindAnglerSecureHover(btn, getAttrFn)
+    btn:SetScript("OnEnter", function(self)
+        if InCombatLockdown and InCombatLockdown() then
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText("In Combat", 1, 0.45, 0.35)
+            GameTooltip:AddLine("Finish combat to cast or apply a lure.", 0.85, 0.85, 0.85)
+            GameTooltip:Show()
+            return
+        end
+        local attrType, attrKey, attrVal, ttTitle, ttBody = getAttrFn(self)
+        if not attrType or not attrVal or attrVal == "" then
+            if ttTitle then
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:SetText(ttTitle, 1, 0.85, 0.35)
+                if ttBody then GameTooltip:AddLine(ttBody, 0.85, 0.85, 0.85, true) end
+                GameTooltip:Show()
+            end
+            return
+        end
+        local ov = EnsureAnglerSecureOverlay()
+        anglerSecureOwner = self
+        ov._ttTitle = ttTitle
+        ov._ttBody = ttBody
+        ov:SetAttribute("type", attrType)
+        ov:SetAttribute("spell", nil)
+        ov:SetAttribute("macrotext", nil)
+        ov:SetAttribute(attrKey, attrVal)
+        ov:ClearAllPoints()
+        ov:SetAllPoints(self)
+        ov:SetFrameStrata(self:GetFrameStrata() or "MEDIUM")
+        ov:SetFrameLevel((self:GetFrameLevel() or 10) + 20)
+        ov:Show()
+    end)
+    btn:SetScript("OnLeave", function()
+        GameTooltip:Hide()
+    end)
+    btn:SetScript("OnHide", function(self)
+        if anglerSecureOwner == self then HideAnglerSecureOverlay() end
+    end)
 end
 
 -- =========================
@@ -819,10 +921,6 @@ local function UpdateFishKeyBinding(force)
             SafeSetCVar("SoftTargetInteract", "3")
         end
         local spellName = GetFishingSpellName()
-        if castBtn then
-            castBtn:SetAttribute("type", "spell")
-            castBtn:SetAttribute("spell", spellName)
-        end
         SetOverrideBindingSpell(keyOwner, true, key, spellName)
     else
         RestoreSoftInteractCVar()
@@ -897,10 +995,6 @@ local function UpdateFishKeyBinding(force)
             end
         end
         local spellName = GetFishingSpellName()
-        if castBtn then
-            castBtn:SetAttribute("type", "spell")
-            castBtn:SetAttribute("spell", spellName)
-        end
         SetOverrideBindingSpell(keyOwner, true, key, spellName)
     else
         lootGraceUntil = 0
@@ -935,15 +1029,9 @@ local function RefreshWidget()
 
     local lure = FindBestLureInBags()
     local lureID = lure and lure.id or 0
-    if not (InCombatLockdown and InCombatLockdown()) and lureBtn and lastLureBtnID ~= lureID then
+    if lureBtn then
         lastLureBtnID = lureID
-        if lure then
-            lureBtn:SetAttribute("type", "macro")
-            lureBtn:SetAttribute("macrotext", "/use item:" .. lure.id .. "\n/use 16")
-            lureBtn:Enable()
-        else
-            lureBtn:SetAttribute("macrotext", "")
-        end
+        lureBtn._lure = lure
     end
 
     local poleOn = IsFishingPoleEquipped()
@@ -1046,36 +1134,58 @@ local function CreateFishingWidget()
     local closeBtn = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     closeBtn:SetPoint("TOPRIGHT", -2, -2)
     closeBtn:SetScript("OnClick", function()
-        if InCombatLockdown and InCombatLockdown() then
-            ns:Print("Cannot close the Fishing Bar during combat.")
-            return
-        end
         StopKeyCapture()
+        HideAnglerSecureOverlay()
         f:Hide()
         RestoreSplashAudio()
-        UpdateFishKeyBinding()
+        if InCombatLockdown and InCombatLockdown() then
+            pendingCombatCleanup = true
+        else
+            UpdateFishKeyBinding()
+        end
     end)
 
-    -- 2x2 Action Button Grid (roomy, full labels)
-    castBtn = CreateFrame("Button", "JimJimAnglerCastBtn", f, "SecureActionButtonTemplate,BackdropTemplate")
+    -- 2x2 Action Button Grid (non-secure children + UIParent secure overlay so Fishing Bar closes cleanly in combat!)
+    castBtn = CreateFrame("Button", "JimJimAnglerCastBtn", f, BackdropTemplateMixin and "BackdropTemplate")
     castBtn:SetSize(148, 26)
     castBtn:SetPoint("TOPLEFT", 11, -32)
-    castBtn:RegisterForClicks("AnyDown", "AnyUp")
-    castBtn:SetAttribute("type", "spell")
-    castBtn:SetAttribute("spell", GetFishingSpellName())
     ns.UI:ApplyBackdrop(castBtn, { 0.14, 0.24, 0.34, 0.95 }, { 0.35, 0.65, 0.95, 0.95 }, 8)
     local ct = castBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
     ct:SetPoint("CENTER")
     ct:SetText("Cast Line")
+    castBtn:SetScript("OnClick", function()
+        if InCombatLockdown and InCombatLockdown() then
+            ns:Print("|cffff9933Cannot cast Fishing while in combat.|r")
+        end
+    end)
+    BindAnglerSecureHover(castBtn, function()
+        local sp = GetFishingSpellName()
+        return "spell", "spell", sp, "Cast Line", "Click to cast " .. sp .. "."
+    end)
 
-    lureBtn = CreateFrame("Button", "JimJimAnglerLureBtn", f, "SecureActionButtonTemplate,BackdropTemplate")
+    lureBtn = CreateFrame("Button", "JimJimAnglerLureBtn", f, BackdropTemplateMixin and "BackdropTemplate")
     lureBtn:SetSize(148, 26)
     lureBtn:SetPoint("LEFT", castBtn, "RIGHT", 6, 0)
-    lureBtn:RegisterForClicks("AnyDown", "AnyUp")
     ns.UI:ApplyBackdrop(lureBtn, { 0.30, 0.10, 0.10, 0.96 }, { 0.88, 0.28, 0.28, 0.98 }, 8)
     lureBtn.lbl = lureBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     lureBtn.lbl:SetPoint("CENTER")
     lureBtn.lbl:SetText("Apply Lure")
+    lureBtn:SetScript("OnClick", function()
+        if InCombatLockdown and InCombatLockdown() then
+            ns:Print("|cffff9933Cannot apply a fishing lure while in combat.|r")
+        elseif not lureBtn._lure then
+            ns:Print("|cffffcc33No fishing lure found in your bags.|r")
+        end
+    end)
+    BindAnglerSecureHover(lureBtn, function(self)
+        local l = self._lure or FindBestLureInBags()
+        if l then
+            return "macro", "macrotext", "/use item:" .. l.id .. "\n/use 16",
+                "Apply " .. l.name .. " (+" .. l.bonus .. ")",
+                "Click to attach to your equipped Fishing Pole."
+        end
+        return nil, nil, nil, "No Lure in Bags", "Buy Shiny Baubles, Nightcrawlers, or Bright Baubles from a Fishing Supplies vendor."
+    end)
 
     f.gearBtn = CreateFrame("Button", nil, f, BackdropTemplateMixin and "BackdropTemplate")
     f.gearBtn:SetSize(148, 26)
@@ -1085,12 +1195,15 @@ local function CreateFishingWidget()
     f.gearBtn.lbl:SetPoint("CENTER")
     f.gearBtn.lbl:SetText("Equip Fishing")
     f.gearBtn:SetScript("OnClick", function()
-        if InCombatLockdown and InCombatLockdown() then return end
+        local inCombat = (InCombatLockdown and InCombatLockdown()) and true or false
         if IsFishingPoleEquipped() then
-            EquipGearSet("combatGear", false)
+            local ok = EquipGearSet("combatGear", inCombat)
             RestoreSplashAudio()
+            if not ok then
+                ns:Print("|cffffcc33No combat weapons saved yet — equip your weapons out of combat once (or click Save in Angler -> Your gear).|r")
+            end
         else
-            EquipGearSet("fishingGear", false)
+            EquipGearSet("fishingGear", inCombat)
         end
         C_Timer.After(0.2, RefreshWidget)
     end)
@@ -1302,12 +1415,21 @@ local function CreateFishingWidget()
         TickSessionTimer()
         session.lastTickStamp = nil
         StopKeyCapture()
+        HideAnglerSecureOverlay()
         RestoreSplashAudio()
-        UpdateFishKeyBinding()
-        if not (InCombatLockdown and InCombatLockdown()) and IsFishingPoleEquipped() then
-            -- Save any updates to fishing gear, then auto-equip combat gear on close
-            AutoSaveGearByState()
-            EquipGearSet("combatGear", false)
+        local inCombat = (InCombatLockdown and InCombatLockdown()) and true or false
+        if inCombat then
+            pendingCombatCleanup = true
+            if IsFishingPoleEquipped() then
+                EquipGearSet("combatGear", true)
+            end
+        else
+            UpdateFishKeyBinding()
+            if IsFishingPoleEquipped() then
+                -- Save any updates to fishing gear, then auto-equip combat gear on close
+                AutoSaveGearByState()
+                EquipGearSet("combatGear", false)
+            end
         end
     end)       
     f:SetScript("OnUpdate", function(self, elapsed)
@@ -1761,8 +1883,8 @@ local function BuildAnglerUI(host)
         ns.UI:ApplyBackdrop(putB, { 0.16, 0.25, 0.14, 0.95 }, { 0.35, 0.65, 0.35, 0.95 }, 6)
         local pt = putB:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); pt:SetPoint("CENTER"); pt:SetText("Put on")
         putB:SetScript("OnClick", function()
-            if InCombatLockdown and InCombatLockdown() then return end
-            EquipGearSet(key, false)
+            local inCombat = (InCombatLockdown and InCombatLockdown()) and true or false
+            EquipGearSet(key, inCombat)
             C_Timer.After(0.2, RefreshWidget)
         end)
         return desc
@@ -2084,6 +2206,7 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
 
     elseif event == "PLAYER_REGEN_DISABLED" then
         StopKeyCapture()
+        HideAnglerSecureOverlay()
         lootGraceUntil = 0
         lootGraceToken = lootGraceToken + 1
         if isChannelingFishing and Angler._lastCastStamp then
@@ -2096,6 +2219,8 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
                 swapBackAfterCombat = true
             end
         end
+        RefreshWidget()
+        if C_Timer and C_Timer.After then C_Timer.After(0.25, RefreshWidget) end
 
     elseif event == "PLAYER_REGEN_ENABLED" then
         if not listeningForKey and keyBindBtn and keyBindBtn.SetPropagateKeyboardInput then
@@ -2103,9 +2228,11 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, arg3)
         end
         if swapBackAfterCombat and db.swapBack then
             swapBackAfterCombat = false
-            EquipGearSet("fishingGear", false)
+            if widgetFrame and widgetFrame:IsShown() then
+                EquipGearSet("fishingGear", false)
+            end
         end
-        UpdateFishKeyBinding()
+        UpdateFishKeyBinding(true)
 
     elseif event == "PLAYER_LOGOUT" then
         TickSessionTimer()
@@ -2165,6 +2292,7 @@ function Angler:OnDisable()
     if extravaganzaTicker then extravaganzaTicker:Cancel(); extravaganzaTicker = nil end
     if extravaganzaToast then extravaganzaToast:Hide() end
     StopKeyCapture()
+    HideAnglerSecureOverlay()
     RestoreSplashAudio(true)
     isChannelingFishing = false
     lootGraceUntil = 0
