@@ -188,13 +188,10 @@ local function SaveCurrentCharacterSnapshot()
     table.sort(profs, function(a, b) return a.name < b.name end)
 
     -- Also check Lockpicking if Rogue and not already present
-    if not myProfMap["Lockpicking"] and GetNumSkillLines and GetSkillLineInfo then
-        for i = 1, GetNumSkillLines() do
-            local sName, isHeader, _, sRank, _, _, sMax = GetSkillLineInfo(i)
-            if not isHeader and sName == "Lockpicking" and (sRank or 0) > 0 then
-                table.insert(profs, { name = "Lockpicking", icon = "Interface\\Icons\\Spell_Nature_MoonKey", skill = sRank or 0, maxSkill = sMax or 300 })
-                break
-            end
+    if not myProfMap["Lockpicking"] and ns.GetLockpickingSkill then
+        local lpSkill, lpMax, lpKnows = ns:GetLockpickingSkill()
+        if lpKnows and (lpSkill or 0) > 0 then
+            table.insert(profs, { name = "Lockpicking", icon = "Interface\\Icons\\Spell_Nature_MoonKey", skill = lpSkill or 0, maxSkill = lpMax or 300 })
         end
     end
 

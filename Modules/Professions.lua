@@ -594,18 +594,17 @@ local LOCKPICKING_GUIDE = {
 }
 
 local function GetLockpickingInfo()
-    local playerLevel = (UnitLevel and UnitLevel("player")) or 60
-    local levelCap = math.min(300, playerLevel * 5)
-    if GetNumSkillLines and GetSkillLineInfo then
-        for i = 1, GetNumSkillLines() do
-            local skillName, isHeader, _, skillRank, _, _, skillMaxRank = GetSkillLineInfo(i)
-            if not isHeader and skillName == "Lockpicking" then
-                return { name = "Lockpicking", icon = "Interface\\Icons\\Spell_Nature_MoonKey", skill = skillRank or 0, maxSkill = skillMaxRank or levelCap, knows = true }
-            end
-        end
+    local skill, maxSkill, knows = 0, 300, false
+    if ns.GetLockpickingSkill then
+        skill, maxSkill, knows = ns:GetLockpickingSkill()
     end
-    local knowsSpell = (IsSpellKnown and IsSpellKnown(1804)) or false
-    return { name = "Lockpicking", icon = "Interface\\Icons\\Spell_Nature_MoonKey", skill = knowsSpell and 1 or 0, maxSkill = levelCap, knows = knowsSpell }
+    return {
+        name = "Lockpicking",
+        icon = "Interface\\Icons\\Spell_Nature_MoonKey",
+        skill = skill or 0,
+        maxSkill = maxSkill or 300,
+        knows = knows and true or false,
+    }
 end
 local function GetMyProfessions()
     local list = {}

@@ -162,6 +162,43 @@ function ns:GetMyProfessions()
     return map
 end
 
+function ns:GetLockpickingSkill()
+    local playerLevel = (UnitLevel and UnitLevel("player")) or 60
+    local levelCap = math.min(300, playerLevel * 5)
+
+    -- WoW Forever 1.60.1 (Dragonflight/Modern client): SkillLineID 633 = Lockpicking
+    if C_TradeSkillUI and C_TradeSkillUI.GetProfessionInfoBySkillLineID then
+        local ok, info = pcall(C_TradeSkillUI.GetProfessionInfoBySkillLineID, 633)
+        if ok and type(info) == "table" and ((info.skillLevel or 0) > 0 or ((info.maxSkillLevel or 0) > 0 and IsSpellKnown and IsSpellKnown(1804))) then
+            return info.skillLevel or 0, (info.maxSkillLevel and info.maxSkillLevel > 0) and info.maxSkillLevel or levelCap, true
+        end
+    end
+
+    -- Fallback: C_SkillInfo or legacy Classic GetNumSkillLines / GetSkillLineInfo
+    local getNum = (C_SkillInfo and C_SkillInfo.GetNumSkillLines) or GetNumSkillLines
+    local getInfo = (C_SkillInfo and C_SkillInfo.GetSkillLineInfo) or GetSkillLineInfo
+    if getNum and getInfo then
+        local okN, num = pcall(getNum)
+        if okN and num then
+            for i = 1, num do
+                local okI, skillName, isHeader, _, skillRank, _, _, skillMaxRank = pcall(getInfo, i)
+                if okI then
+                    if type(skillName) == "table" then
+                        if not skillName.isHeader and skillName.name == "Lockpicking" then
+                            return skillName.rank or skillName.skillRank or 0, skillName.maxRank or skillName.skillMaxRank or levelCap, true
+                        end
+                    elseif not isHeader and skillName == "Lockpicking" then
+                        return skillRank or 0, skillMaxRank or levelCap, true
+                    end
+                end
+            end
+        end
+    end
+
+    local knowsSpell = (IsSpellKnown and IsSpellKnown(1804)) or false
+    return knowsSpell and 1 or 0, levelCap, knowsSpell
+end
+
 -- Single UIParent-parented SecureActionButton overlay so opening professions works
 -- via genuine spell cast WITHOUT ever placing a protected child inside JimJimMainFrame
 -- (keeping JimJimMainFrame 100% closable during combat!).
