@@ -314,13 +314,96 @@ local function BuildSettingsTab(parent)
         JimJimDB.lootAdvisorTooltips = self:GetChecked() and true or false
     end)
 
+    local qxpCB = CreateFrame("CheckButton", nil, rightCard, "UICheckButtonTemplate")
+    qxpCB:SetPoint("TOPLEFT", ttCB, "BOTTOMLEFT", 0, -6)
+    qxpCB:SetSize(22, 22)
+    qxpCB:SetChecked(JimJimDB.questXPBar ~= false)
+    local qxpLbl = qxpCB:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    qxpLbl:SetPoint("LEFT", qxpCB, "RIGHT", 6, 0)
+    qxpLbl:SetPoint("RIGHT", rightCard, "RIGHT", -12, 0)
+    qxpLbl:SetJustifyH("LEFT")
+    qxpLbl:SetText("Show quest XP on experience bar")
+
+    local qxpAllCB = CreateFrame("CheckButton", nil, rightCard, "UICheckButtonTemplate")
+    qxpAllCB:SetPoint("TOPLEFT", qxpCB, "BOTTOMLEFT", 16, -2)
+    qxpAllCB:SetSize(22, 22)
+    qxpAllCB:SetChecked(JimJimDB.questXPIncludeIncomplete == true)
+    local qxpAllLbl = qxpAllCB:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    qxpAllLbl:SetPoint("LEFT", qxpAllCB, "RIGHT", 6, 0)
+    qxpAllLbl:SetPoint("RIGHT", rightCard, "RIGHT", -12, 0)
+    qxpAllLbl:SetJustifyH("LEFT")
+    qxpAllLbl:SetText("Include incomplete quests in quest log")
+
+    local qxpTrackedCB = CreateFrame("CheckButton", nil, rightCard, "UICheckButtonTemplate")
+    qxpTrackedCB:SetPoint("TOPLEFT", qxpAllCB, "BOTTOMLEFT", 0, -2)
+    qxpTrackedCB:SetSize(22, 22)
+    qxpTrackedCB:SetChecked(JimJimDB.questXPTrackedOnly == true)
+    local qxpTrackedLbl = qxpTrackedCB:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    qxpTrackedLbl:SetPoint("LEFT", qxpTrackedCB, "RIGHT", 6, 0)
+    qxpTrackedLbl:SetPoint("RIGHT", rightCard, "RIGHT", -12, 0)
+    qxpTrackedLbl:SetJustifyH("LEFT")
+    qxpTrackedLbl:SetText("Only count tracked quests")
+
+    local function SyncQuestXPCheckboxState()
+        local enabled = (JimJimDB.questXPBar ~= false)
+        qxpCB:SetChecked(enabled)
+        qxpAllCB:SetChecked(JimJimDB.questXPIncludeIncomplete == true)
+        qxpTrackedCB:SetChecked(JimJimDB.questXPTrackedOnly == true)
+        for _, sub in ipairs({ { qxpAllCB, qxpAllLbl }, { qxpTrackedCB, qxpTrackedLbl } }) do
+            local cb, lbl = sub[1], sub[2]
+            if cb.SetEnabled then cb:SetEnabled(enabled) end
+            cb:SetAlpha(enabled and 1 or 0.45)
+            if enabled then lbl:SetTextColor(1, 1, 1) else lbl:SetTextColor(0.55, 0.55, 0.55) end
+        end
+    end
+
+    qxpCB:SetScript("OnClick", function(self)
+        JimJimDB.questXPBar = self:GetChecked() and true or false
+        SyncQuestXPCheckboxState()
+        if ns.UpdateQuestXPBar then ns:UpdateQuestXPBar() end
+    end)
+    qxpCB:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Quest XP on Experience Bar")
+        GameTooltip:AddLine("Highlights your experience bar in bright gold to show how much XP your completed quests will grant on turn-in, with a breakdown in the XP bar tooltip.", 0.85, 0.85, 0.85, true)
+        GameTooltip:Show()
+    end)
+    qxpCB:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    qxpAllCB:SetScript("OnClick", function(self)
+        JimJimDB.questXPIncludeIncomplete = self:GetChecked() and true or false
+        SyncQuestXPCheckboxState()
+        if ns.UpdateQuestXPBar then ns:UpdateQuestXPBar() end
+    end)
+    qxpAllCB:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Include Incomplete Quests")
+        GameTooltip:AddLine("Also adds a softer amber segment after your completed quest XP showing the remaining XP from in-progress quests in your quest log.", 0.85, 0.85, 0.85, true)
+        GameTooltip:Show()
+    end)
+    qxpAllCB:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    qxpTrackedCB:SetScript("OnClick", function(self)
+        JimJimDB.questXPTrackedOnly = self:GetChecked() and true or false
+        SyncQuestXPCheckboxState()
+        if ns.UpdateQuestXPBar then ns:UpdateQuestXPBar() end
+    end)
+    qxpTrackedCB:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Only Count Tracked Quests")
+        GameTooltip:AddLine("Only includes quests currently watched in your quest tracker (excludes untracked or dungeon quests).", 0.85, 0.85, 0.85, true)
+        GameTooltip:Show()
+    end)
+    qxpTrackedCB:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    SyncQuestXPCheckboxState()
+
     local winTitle = rightCard:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    winTitle:SetPoint("TOPLEFT", ttCB, "BOTTOMLEFT", 2, -16)
+    winTitle:SetPoint("TOPLEFT", qxpCB, "BOTTOMLEFT", 2, -58)
     winTitle:SetText("QUICK LAUNCH FLOATING WINDOWS")
 
     local function MakeActionBtn(label, yOff, onClick)
         local b = CreateFrame("Button", nil, rightCard, BackdropTemplateMixin and "BackdropTemplate")
-        b:SetHeight(24)
+        b:SetHeight(23)
         b:SetPoint("TOPLEFT", winTitle, "BOTTOMLEFT", 0, yOff)
         b:SetPoint("RIGHT", rightCard, "RIGHT", -14, 0)
         ns.UI:ApplyBackdrop(b, COLORS.card, COLORS.borderSoft, 8)
@@ -331,16 +414,16 @@ local function BuildSettingsTab(parent)
         return b
     end
 
-    MakeActionBtn("Toggle Shopping List Window", -8, function()
+    MakeActionBtn("Toggle Shopping List Window", -6, function()
         if ns:IsModuleEnabled("ItemTracker") and ns.ToggleItemTracker then ns:ToggleItemTracker() else ns:Print("Shopping List module is disabled.") end
     end)
-    MakeActionBtn("Toggle Message Board Window", -36, function()
+    MakeActionBtn("Toggle Message Board Window", -33, function()
         if ns:IsModuleEnabled("TradeBoard") and ns.ToggleTradeBoard then ns:ToggleTradeBoard() else ns:Print("Message Board module is disabled.") end
     end)
-    MakeActionBtn("Toggle Floating Fishing Bar", -64, function()
+    MakeActionBtn("Toggle Floating Fishing Bar", -60, function()
         if ns:IsModuleEnabled("Angler") and ns.ToggleFishingWidget then ns:ToggleFishingWidget() else ns:Print("Angler module is disabled.") end
     end)
-    MakeActionBtn("Toggle Farming Session Tracker", -92, function()
+    MakeActionBtn("Toggle Farming Session Tracker", -87, function()
         if ns:IsModuleEnabled("Professions") and ns.ToggleFarmingSession then ns:ToggleFarmingSession(false) else ns:Print("Professions module is disabled.") end
     end)
 
@@ -392,6 +475,7 @@ local function BuildSettingsTab(parent)
         end
         SyncMinimapCheckboxState()
         ttCB:SetChecked(JimJimDB.lootAdvisorTooltips ~= false)
+        SyncQuestXPCheckboxState()
     end)
 
     return f

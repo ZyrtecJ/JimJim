@@ -21,3 +21,4 @@ Modules\Alts.lua
 Modules\Codex.lua
 Modules\Specializations.lua
 Modules\Camping.lua
+Modules\QuestXP.lua
