@@ -154,7 +154,7 @@ local extravaganzaToast = nil
 local anglerPanel, widgetFrame, castBtn, lureBtn, keyOwner, keyBindBtn
 local anglerSecureOverlay, anglerSecureOwner
 local widgetUnsparkleCB, panelUnsparkleCB
-local IsFishingPoleEquipped, RefreshAnglerUI
+local IsFishingPoleEquipped, RefreshAnglerUI, RefreshWidget
 local subPanels, subNavBtns, codexFilterBtns = {}, {}, {}
 local codexRows, nearbyRows = {}, {}
 
@@ -798,7 +798,8 @@ end
 local function EnsureAnglerSecureOverlay()
     if anglerSecureOverlay then return anglerSecureOverlay end
     local ov = CreateFrame("Button", "JimJimAnglerSecureOverlay", UIParent, "SecureActionButtonTemplate")
-    ov:SetFrameStrata("MEDIUM")
+    ov:SetFrameStrata("DIALOG")
+    ov:SetFrameLevel(500)
     ov:RegisterForClicks("AnyDown", "AnyUp")
     ov:Hide()
 
@@ -809,6 +810,11 @@ local function EnsureAnglerSecureOverlay()
     ov:SetScript("OnLeave", function()
         GameTooltip:Hide()
         HideAnglerSecureOverlay()
+    end)
+    ov:SetScript("PostClick", function()
+        if C_Timer and C_Timer.After then
+            C_Timer.After(0.25, RefreshWidget)
+        end
     end)
     ov:SetScript("OnEnter", function(self)
         if self._ttTitle then
@@ -852,8 +858,8 @@ local function BindAnglerSecureHover(btn, getAttrFn)
         ov:SetAttribute(attrKey, attrVal)
         ov:ClearAllPoints()
         ov:SetAllPoints(self)
-        ov:SetFrameStrata(self:GetFrameStrata() or "MEDIUM")
-        ov:SetFrameLevel((self:GetFrameLevel() or 10) + 20)
+        ov:SetFrameStrata("DIALOG")
+        ov:SetFrameLevel(500)
         ov:Show()
     end)
     btn:SetScript("OnLeave", function()
@@ -1020,7 +1026,7 @@ end
 -- =========================
 -- FLOATING FISHING WIDGET
 -- =========================
-local function RefreshWidget()
+RefreshWidget = function()
     if not widgetFrame or not widgetFrame:IsShown() then return end
     TickSessionTimer()
     local db = GetDB()

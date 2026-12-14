@@ -248,9 +248,8 @@ function ns:BindProfessionOpenOverlay(btn, getTargetFn)
         ov:SetAttribute("spell", profName)
         ov:ClearAllPoints()
         ov:SetAllPoints(self)
-        local strata = self:GetFrameStrata() or "HIGH"
-        ov:SetFrameStrata(strata)
-        ov:SetFrameLevel((self:GetFrameLevel() or 10) + 20)
+        ov:SetFrameStrata("DIALOG")
+        ov:SetFrameLevel(500)
         ov:Show()
     end)
 
