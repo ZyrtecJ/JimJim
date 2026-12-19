@@ -337,7 +337,7 @@ local function BuildSettingsTab(parent)
     local qxpTrackedCB = CreateFrame("CheckButton", nil, rightCard, "UICheckButtonTemplate")
     qxpTrackedCB:SetPoint("TOPLEFT", qxpAllCB, "BOTTOMLEFT", 0, -2)
     qxpTrackedCB:SetSize(22, 22)
-    qxpTrackedCB:SetChecked(JimJimDB.questXPTrackedOnly == true)
+    qxpTrackedCB:SetChecked(JimJimDB.questXPTrackedOnly ~= false)
     local qxpTrackedLbl = qxpTrackedCB:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     qxpTrackedLbl:SetPoint("LEFT", qxpTrackedCB, "RIGHT", 6, 0)
     qxpTrackedLbl:SetPoint("RIGHT", rightCard, "RIGHT", -12, 0)
@@ -348,7 +348,7 @@ local function BuildSettingsTab(parent)
         local enabled = (JimJimDB.questXPBar ~= false)
         qxpCB:SetChecked(enabled)
         qxpAllCB:SetChecked(JimJimDB.questXPIncludeIncomplete == true)
-        qxpTrackedCB:SetChecked(JimJimDB.questXPTrackedOnly == true)
+        qxpTrackedCB:SetChecked(JimJimDB.questXPTrackedOnly ~= false)
         for _, sub in ipairs({ { qxpAllCB, qxpAllLbl }, { qxpTrackedCB, qxpTrackedLbl } }) do
             local cb, lbl = sub[1], sub[2]
             if cb.SetEnabled then cb:SetEnabled(enabled) end

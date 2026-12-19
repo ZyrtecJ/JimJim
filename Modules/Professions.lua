@@ -579,18 +579,38 @@ local GATHERING_GUIDES = {
 }
 local LOCKPICKING_GUIDE = {
     {
-        min = 1, max = 100, reqLevel = 1,
+        min = 1, max = 100, minLevel = 16, maxLevel = 20,
         allianceName  = "Practice Lockboxes",
         hordeName     = "Buccaneer's Strongboxes",
-        allianceZones = "Redridge Mountains (Alther's Mill, north of Lake Everstill)",
-        hordeZones    = "The Barrens (Ship south of Ratchet)",
-        allianceTip   = "Practice Lockboxes inside the mill respawn very fast all the way to 100.",
-        hordeTip      = "Inside the ship on the middle deck. Fast respawn. Avoid 'The Jewel of the Southsea' chest at the bottom if low level!",
+        allianceZones = "Redridge Mountains (Alther's Mill, ~52, 44, north of Lake Everstill)",
+        hordeZones    = "The Barrens (Ship south of Ratchet, Merchant Coast ~65, 45)",
+        allianceTip   = "Pick Lock unlocks at Lv 16 (cap 80); reach Lv 20 to hit 100. Practice Lockboxes inside Alther's Mill respawn in seconds all the way to 100 (keep picking if they turn grey near 85-100, or move to Zoram Strand / Lake Everstill from 70+).",
+        hordeTip      = "Pick Lock unlocks at Lv 16 (cap 80); reach Lv 20 to hit 100. Buccaneer's Strongboxes on the ship's middle deck respawn in seconds all the way to 100. Avoid 'The Jewel of the Southsea' chest at the bottom if low level (spawns a strong mob).",
     },
-    { min = 100, max = 150, reqLevel = 20, name = "Waterlogged Footlockers",         zones = "Ashenvale (Zoram Strand)", tip = "Pick the footlockers along the shore on land. Higher-level ones in the water open at 110+, or stay on the shore to 150." },
-    { min = 150, max = 225, reqLevel = 30, name = "Battered & Dented Footlockers",   zones = "Badlands (Angor Fortress)", tip = "Start with Battered Footlockers upstairs (150-175), then open Dented Footlockers downstairs (175-225). Don't bother pickpocketing mobs here." },
-    { min = 225, max = 300, reqLevel = 45, name = "Dented Footlockers (Slag Pit)",   zones = "Searing Gorge (The Slag Pit cave)", tip = "Lower-part boxes need 200; upper-part boxes need 225 and stay yellow to 290 (green to 300). Stay on the upper part once lower ones turn grey." },
-    { min = 225, max = 300, reqLevel = 45, name = "Dented Footlockers (Tanaris Alt)",zones = "Tanaris (Lost Rigger Cove, east coast)", tip = "Great alternative if Slag Pit is crowded! These require 225 and give skill points all the way to 300." },
+    {
+        min = 100, max = 150, minLevel = 20, maxLevel = 30,
+        name  = "Waterlogged Footlockers",
+        zones = "Ashenvale (Zoram Strand, ~13, 21, northwest coast)",
+        tip   = "Pick Waterlogged Footlockers along the shore (open at 70/100, good all the way to 150); underwater boxes open at 110+. Eastern Kingdoms alts: Wetlands (Bluegill Marsh ~14, 34, to 150) or Hillsbrad (Durnholde Keep ~76, 46, Battered Footlockers to 175).",
+    },
+    {
+        min = 150, max = 225, minLevel = 30, maxLevel = 45,
+        name  = "Battered & Dented Footlockers",
+        zones = "Badlands (Angor Fortress, ~42, 29, northern Badlands)",
+        tip   = "Start with Battered Footlockers upstairs (150-175), then Dented Footlockers downstairs (175+; guaranteed skill-ups to 215, good to 225). Skip pickpocketing here (boxes too low). Alt: Swamp of Sorrows (Pool of Tears ~65, 55, Mossy Footlockers 175-225).",
+    },
+    {
+        min = 225, max = 300, minLevel = 45, maxLevel = 60,
+        name  = "Dented Footlockers (Slag Pit)",
+        zones = "Searing Gorge (The Slag Pit cave, ~41, 53, west of The Cauldron)",
+        tip   = "Lower-pit Dented Footlockers need 200; upper-pit ones need 225 and stay yellow to 290 (green 290-300). Stay on the upper level once lower boxes stop giving skill points. Requires Lv 60 to reach 300.",
+    },
+    {
+        min = 225, max = 300, minLevel = 45, maxLevel = 60,
+        name  = "Dented Footlockers (Tanaris Alt)",
+        zones = "Tanaris (Lost Rigger Cove, ~73, 46, east coast pirate camp)",
+        tip   = "Great alternative if Slag Pit is crowded! Same 225 Dented Footlockers (non-elite pirates) giving skill points all the way to 300. (At 250+, Scarlet Footlockers in Tyr's Hand, Eastern Plaguelands ~84, 80 are also optional.)",
+    },
 }
 
 local function GetLockpickingInfo()
@@ -1765,11 +1785,16 @@ local function RefreshLockpickingView()
     if not lockpickingView or not lockpickingView:IsShown() then return end
     local lp = GetLockpickingInfo()
     local curSkill, curMax = lp.skill, lp.maxSkill
+    local playerLevel = (UnitLevel and UnitLevel("player")) or 60
+    local liveCap = math.min(300, playerLevel * 5)
 
     local lpIconStr = ns.UI.FormatInlineIcon and ns.UI:FormatInlineIcon("Interface\\Icons\\Spell_Nature_MoonKey", 16) or ""
-    local statusTag = lp.knows and string.format("|cffaaaaaa(%d / %d)|r", curSkill, curMax) or "|cff888888(Not learned - Rogue skill)|r"
+    local statusTag = lp.knows and string.format("|cffaaaaaa(%d / %d)|r", curSkill, curMax) or "|cff888888(Not learned - Rogue Lv 16+ skill)|r"
     lockpickingView.headerTitle:SetText(string.format("%s Lockpicking   %s   •   |cffe6c052Max Skill = 5x Character Level|r", lpIconStr, statusTag))
-    lockpickingView.capText:SetText("Level Caps:   Lv 20 = |cffffffff100|r   •   Lv 30 = |cffffffff150|r   •   Lv 45 = |cffffffff225|r   •   Lv 60 = |cffffffff300|r")
+    lockpickingView.capText:SetText(string.format(
+        "Level Caps:  Lv 16 = |cffffffff80|r  •  Lv 20 = |cffffffff100|r  •  Lv 30 = |cffffffff150|r  •  Lv 45 = |cffffffff225|r  •  Lv 60 = |cffffffff300|r   |cff88ccff(Your Lv %d Cap: %d)|r",
+        playerLevel, liveCap
+    ))
 
     local activeStep, activeIdx = FindActiveStep(LOCKPICKING_GUIDE, curSkill, curMax)
     if not selectedLockpickIndex or not LOCKPICKING_GUIDE[selectedLockpickIndex] then
@@ -1778,9 +1803,12 @@ local function RefreshLockpickingView()
     local displayStep = LOCKPICKING_GUIDE[selectedLockpickIndex] or activeStep
 
     if displayStep then
+        local minLv = displayStep.minLevel or 16
+        local maxLv = displayStep.maxLevel or math.ceil((displayStep.max or 300) / 5)
+        lockpickingView._displayStepZones = GetStepZones(displayStep)
         lockpickingView.bannerText:SetText(string.format(
-            "Step %d-%d (Req Lv %d): |cffe6c052%s|r\nZone: |cffffffff%s|r\nTip: %s",
-            displayStep.min, displayStep.max, displayStep.reqLevel or 1,
+            "Skill %d-%d  (Char Lv %d-%d; Lv %d for %d):  |cffe6c052%s|r\nLocation: |cffffffff%s|r\nTip: %s",
+            displayStep.min, displayStep.max, minLv, maxLv, maxLv, displayStep.max,
             GetLockpickStepName(displayStep), GetStepZones(displayStep), GetStepTip(displayStep)
         ))
     end
@@ -1791,17 +1819,19 @@ local function RefreshLockpickingView()
         local row = lockpickStepRows[i]
         if not row then
             row = CreateFrame("Button", nil, lockpickingView.scrollChild, BackdropTemplateMixin and "BackdropTemplate")
-            row:SetSize(830, 52); lockpickStepRows[i] = row
+            row:SetSize(830, 56); lockpickStepRows[i] = row
             row.iconHolder = ns.UI:CreateFramedIcon(row, 32)
             row.iconHolder:SetPoint("LEFT", 10, 0)
-            row.range = row:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); row.range:SetPoint("TOPLEFT", row.iconHolder, "TOPRIGHT", 10, 0)
+            row.range = row:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall"); row.range:SetPoint("TOPLEFT", row.iconHolder, "TOPRIGHT", 10, -2)
             row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); row.name:SetPoint("LEFT", row.range, "RIGHT", 12, 0)
-            row.lvl = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); row.lvl:SetPoint("TOPRIGHT", -10, -8)
-            row.zones = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); row.zones:SetPoint("TOPLEFT", row.range, "BOTTOMLEFT", 0, -5); row.zones:SetWidth(765); row.zones:SetJustifyH("LEFT")
+            row.lvl = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); row.lvl:SetPoint("TOPRIGHT", -10, -10)
+            row.zones = row:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); row.zones:SetPoint("TOPLEFT", row.range, "BOTTOMLEFT", 0, -5); row.zones:SetWidth(765); row.zones:SetJustifyH("LEFT"); row.zones:SetWordWrap(false)
         end
         local boxItemID = LOCKPICK_STEP_ICONS[i]
         row.iconHolder.tex:SetTexture(boxItemID and SafeGetItemIcon(boxItemID) or "Interface\\Icons\\Spell_Nature_MoonKey")
 
+        local minLv = step.minLevel or 16
+        local maxLv = step.maxLevel or math.ceil((step.max or 300) / 5)
         local isSelected = (i == selectedLockpickIndex)
         local isDone = (lp.knows and curSkill >= step.max)
         local isCurrent = (lp.knows and curSkill >= step.min and curSkill < step.max) or (i == activeIdx)
@@ -1809,11 +1839,23 @@ local function RefreshLockpickingView()
         local tag = isDone and "|cff44dd66" or (isCurrent and "|cffffd700" or "|cffcccccc")
         row.range:SetText(string.format("%s%d - %d|r", tag, step.min, step.max))
         row.name:SetText(GetLockpickStepName(step) .. (isCurrent and "  |cffffd700[You are here]|r" or ""))
-        row.lvl:SetText(string.format("Req Level %d (Max %d)", step.reqLevel or 1, step.max))
-        row.zones:SetText("Location: |cffcccccc" .. GetStepZones(step) .. "|r  —  " .. GetStepTip(step))
+
+        local lvlColor = (playerLevel < minLv) and "|cffff6655" or ((playerLevel < maxLv) and "|cffe6c052" or "|cff88dd88")
+        row.lvl:SetText(string.format("%sChar Lv %d-%d|r  •  Area Max %d", lvlColor, minLv, maxLv, step.max))
+        row.zones:SetText("Location: |cffcccccc" .. GetStepZones(step) .. "|r")
         row:SetScript("OnClick", function() selectedLockpickIndex = i; RefreshLockpickingView() end)
+        row:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(string.format("%s (%d - %d)", GetLockpickStepName(step), step.min, step.max), 1, 0.84, 0.20)
+            GameTooltip:AddLine(string.format("Character Level: %d - %d (Lv %d needed to reach %d)", minLv, maxLv, maxLv, step.max), 0.85, 0.90, 1.0)
+            GameTooltip:AddLine("Location: " .. GetStepZones(step), 1, 1, 1, true)
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine(GetStepTip(step), 0.85, 0.85, 0.85, true)
+            GameTooltip:Show()
+        end)
+        row:SetScript("OnLeave", function() GameTooltip:Hide() end)
         row:ClearAllPoints(); row:SetPoint("TOPLEFT", 0, -y)
-        y = y + 56; row:Show()
+        y = y + 60; row:Show()
     end
     lockpickingView.scrollChild:SetHeight(math.max(y, 1))
 end 
@@ -2253,7 +2295,7 @@ local function BuildProfessionsTab(parent)
     lockpickingView:SetPoint("TOPLEFT", 0, -40); lockpickingView:SetPoint("BOTTOMRIGHT", 0, 0)
 
     local lpBanner = CreateFrame("Frame", nil, lockpickingView, BackdropTemplateMixin and "BackdropTemplate")
-    lpBanner:SetPoint("TOPLEFT", 12, -8); lpBanner:SetSize(854, 98); ns.UI:ApplyBackdrop(lpBanner, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
+    lpBanner:SetPoint("TOPLEFT", 12, -8); lpBanner:SetSize(854, 112); ns.UI:ApplyBackdrop(lpBanner, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
     lockpickingView.headerTitle = lpBanner:CreateFontString(nil, "ARTWORK", "GameFontNormal"); lockpickingView.headerTitle:SetPoint("TOPLEFT", 12, -10)
     lockpickingView.capText = lpBanner:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall"); lockpickingView.capText:SetPoint("TOPLEFT", lockpickingView.headerTitle, "BOTTOMLEFT", 0, -4)
     lockpickingView.bannerText = lpBanner:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); lockpickingView.bannerText:SetPoint("TOPLEFT", lockpickingView.capText, "BOTTOMLEFT", 0, -6); lockpickingView.bannerText:SetWidth(735); lockpickingView.bannerText:SetJustifyH("LEFT")
@@ -2261,10 +2303,10 @@ local function BuildProfessionsTab(parent)
     local lpMapBtn = CreateFrame("Button", nil, lpBanner, BackdropTemplateMixin and "BackdropTemplate")
     lpMapBtn:SetSize(86, 22); lpMapBtn:SetPoint("TOPRIGHT", -10, -10); ns.UI:ApplyBackdrop(lpMapBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
     local lpmbt = lpMapBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"); lpmbt:SetPoint("CENTER"); lpmbt:SetText("Open Map")
-    lpMapBtn:SetScript("OnClick", function() OpenFirstMatchingZoneMap(lockpickingView.bannerText:GetText() or "") end)
+    lpMapBtn:SetScript("OnClick", function() OpenFirstMatchingZoneMap(lockpickingView._displayStepZones or lockpickingView.bannerText:GetText() or "") end)
 
     local lpScroll = CreateFrame("ScrollFrame", nil, lockpickingView, "UIPanelScrollFrameTemplate")
-    lpScroll:SetPoint("TOPLEFT", 12, -114); lpScroll:SetPoint("BOTTOMRIGHT", -30, 12)
+    lpScroll:SetPoint("TOPLEFT", 12, -126); lpScroll:SetPoint("BOTTOMRIGHT", -30, 12)
     lockpickingView.scrollChild = CreateFrame("Frame", nil, lpScroll); lockpickingView.scrollChild:SetSize(830, 1); lpScroll:SetScrollChild(lockpickingView.scrollChild)
 
     anglerHostView = CreateFrame("Frame", nil, f)

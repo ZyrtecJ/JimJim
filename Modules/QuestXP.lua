@@ -19,7 +19,7 @@ local function IncludeIncomplete()
 end
 
 local function TrackedOnly()
-    return (JimJimDB ~= nil) and (JimJimDB.questXPTrackedOnly == true)
+    return (not JimJimDB) or (JimJimDB.questXPTrackedOnly ~= false)
 end
 
 local function FormatNum(n)
