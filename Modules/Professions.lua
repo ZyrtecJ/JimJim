@@ -1210,6 +1210,51 @@ end
 local favCraftRows = {}
 local favShowAllProfs = false
 
+local function SetTrainerButtonFlash(btn, shouldFlash)
+    if not btn then return end
+    btn._shouldFlash = shouldFlash and true or false
+    if btn._shouldFlash then
+        if not btn._flashGlow then
+            local glow = btn:CreateTexture(nil, "OVERLAY")
+            glow:SetPoint("TOPLEFT", 2, -2)
+            glow:SetPoint("BOTTOMRIGHT", -2, 2)
+            glow:SetColorTexture(1.0, 0.82, 0.14, 1.0)
+            glow:SetBlendMode("ADD")
+            glow:SetAlpha(0.08)
+
+            local ag = glow:CreateAnimationGroup()
+            ag:SetLooping("BOUNCE")
+            local a = ag:CreateAnimation("Alpha")
+            a:SetFromAlpha(0.08)
+            a:SetToAlpha(0.55)
+            a:SetDuration(0.60)
+            a:SetSmoothing("IN_OUT")
+
+            btn._flashGlow = glow
+            btn._flashAnim = ag
+            btn:HookScript("OnShow", function(self)
+                if self._shouldFlash and self._flashGlow and self._flashAnim then
+                    self._flashGlow:Show()
+                    if not self._flashAnim:IsPlaying() then
+                        self._flashAnim:Play()
+                    end
+                end
+            end)
+        end
+        btn._flashGlow:Show()
+        if not btn._flashAnim:IsPlaying() then
+            btn._flashAnim:Play()
+        end
+    else
+        if btn._flashAnim and btn._flashAnim:IsPlaying() then
+            btn._flashAnim:Stop()
+        end
+        if btn._flashGlow then
+            btn._flashGlow:Hide()
+        end
+    end
+end
+
 local function RefreshCraftingView()
     if not craftingView or not craftingView:IsShown() then return end
     local mySkillMap = {}
@@ -1310,6 +1355,7 @@ local function RefreshCraftingView()
         StyleInnerBtn(craftingView.favTabBtn, craftInnerTab == "FAVORITES", false)
         StyleInnerBtn(craftingView.trainersTabBtn, craftInnerTab == "TRAINERS", rankAlert ~= nil)
         craftingView.trainersTabBtn.txt:SetText((craftInnerTab ~= "TRAINERS" and rankAlert) and "Trainers (!)" or "Trainers")
+        SetTrainerButtonFlash(craftingView.trainersTabBtn, knowsProf and (rankAlert ~= nil) and (craftInnerTab ~= "TRAINERS"))
     end
 
     if craftingView.openProfBtn then
@@ -1651,6 +1697,7 @@ local function RefreshGatheringView()
                 gatheringView.trainersTabBtn.txt:SetText("Trainers")
             end
         end
+        SetTrainerButtonFlash(gatheringView.trainersTabBtn, knowsProf and (rankAlert ~= nil) and (gatherInnerTab ~= "TRAINERS"))
     end
 
     local steps = GATHERING_GUIDES[selectedGatherProf] or {}
