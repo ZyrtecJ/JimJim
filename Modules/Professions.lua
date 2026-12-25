@@ -2472,9 +2472,241 @@ local function BuildSuggestionsTab(parent)
     return f
 end
 
-local lootFrame = CreateFrame("Frame")
-lootFrame:SetScript("OnEvent", function(_, event, msg)
+-- Profession tier-cap popup, logon reminder & 300 mastery congratulatory alert
+local capPopup = nil
+local capPopupQueue = {}
+local sessionCapNotified = {}
+local loginBaselineDone = false
+
+local function EnsureCapNotifyDB()
+    JimJimCharDB = JimJimCharDB or {}
+    JimJimCharDB.profCapNotify = JimJimCharDB.profCapNotify or {}
+    JimJimCharDB.profCapNotify.congrats300 = JimJimCharDB.profCapNotify.congrats300 or {}
+    return JimJimCharDB.profCapNotify
+end
+
+local function GetNextTierLabel(maxSkill)
+    if maxSkill < 150 then return "Journeyman", 150
+    elseif maxSkill < 225 then return "Expert", 225
+    elseif maxSkill < 300 then return "Artisan", 300
+    end
+    return nil, nil
+end
+
+local function UpdateCapPopupDismissText()
+    if not capPopup or not capPopup.dismissBtn or not capPopup.dismissBtn.txt then return end
+    if #capPopupQueue > 0 then
+        capPopup.dismissBtn.txt:SetText(string.format("Next (%d left)", #capPopupQueue))
+    elseif capPopup._kind == "congrats300" then
+        capPopup.dismissBtn.txt:SetText("Awesome!")
+    else
+        capPopup.dismissBtn.txt:SetText("Dismiss")
+    end
+end
+
+local function ShowNextCapPopup()
+    if capPopup and capPopup:IsShown() then
+        UpdateCapPopupDismissText()
+        return
+    end
+    local item = table.remove(capPopupQueue, 1)
+    if not item then return end
+
+    if not capPopup then
+        local f = CreateFrame("Frame", "JimJimProfCapPopup", UIParent, BackdropTemplateMixin and "BackdropTemplate")
+        f:SetSize(420, 134)
+        f:SetPoint("TOP", UIParent, "TOP", 0, -135)
+        f:SetFrameStrata("DIALOG")
+        f:SetClampedToScreen(true)
+        f:SetMovable(true)
+        f:EnableMouse(true)
+        f:RegisterForDrag("LeftButton")
+        f:SetScript("OnDragStart", f.StartMoving)
+        f:SetScript("OnDragStop", f.StopMovingOrSizing)
+        ns.UI:ApplyBackdrop(f, ns.UI.COLORS.bg, ns.UI.COLORS.gold, 12)
+
+        f.iconHolder = ns.UI:CreateFramedIcon(f, 40)
+        f.iconHolder:SetPoint("TOPLEFT", 14, -16)
+
+        f.title = f:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+        f.title:SetPoint("TOPLEFT", f.iconHolder, "TOPRIGHT", 12, 2)
+        f.title:SetPoint("RIGHT", -32, 0)
+        f.title:SetJustifyH("LEFT")
+        f.title:SetWordWrap(false)
+
+        f.body = f:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        f.body:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -6)
+        f.body:SetPoint("RIGHT", -16, 0)
+        f.body:SetJustifyH("LEFT")
+        f.body:SetWordWrap(true)
+
+        local closeBtn = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+        closeBtn:SetSize(22, 22)
+        closeBtn:SetPoint("TOPRIGHT", -4, -4)
+        closeBtn:SetScript("OnClick", function()
+            f:Hide()
+            ShowNextCapPopup()
+        end)
+
+        local trainersBtn = CreateFrame("Button", nil, f, BackdropTemplateMixin and "BackdropTemplate")
+        trainersBtn:SetSize(134, 24)
+        trainersBtn:SetPoint("BOTTOMRIGHT", -118, 12)
+        ns.UI:ApplyBackdrop(trainersBtn, { 0.24, 0.18, 0.06, 0.95 }, ns.UI.COLORS.gold, 6)
+        trainersBtn.txt = trainersBtn:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+        trainersBtn.txt:SetPoint("CENTER")
+        trainersBtn.txt:SetText("Open Trainers")
+        trainersBtn.txt:SetTextColor(1, 0.88, 0.35)
+        trainersBtn:SetScript("OnClick", function()
+            local pName = f._profName
+            f:Hide()
+            if pName and ns.OpenProfessionTrainers then
+                ns:OpenProfessionTrainers(pName)
+            end
+            ShowNextCapPopup()
+        end)
+        f.trainersBtn = trainersBtn
+
+        local dismissBtn = CreateFrame("Button", nil, f, BackdropTemplateMixin and "BackdropTemplate")
+        dismissBtn:SetSize(96, 24)
+        dismissBtn:SetPoint("BOTTOMRIGHT", -14, 12)
+        ns.UI:ApplyBackdrop(dismissBtn, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
+        dismissBtn.txt = dismissBtn:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        dismissBtn.txt:SetPoint("CENTER")
+        dismissBtn.txt:SetText("Dismiss")
+        dismissBtn:SetScript("OnClick", function()
+            f:Hide()
+            ShowNextCapPopup()
+        end)
+        f.dismissBtn = dismissBtn
+
+        capPopup = f
+    end
+
+    capPopup._profName = item.profName
+    capPopup._kind = item.kind
+    capPopup.iconHolder.tex:SetTexture(item.icon or (ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[item.profName]) or 134400)
+    capPopup.title:SetText(item.title)
+    capPopup.body:SetText(item.body)
+
+    if item.kind == "congrats300" then
+        ns.UI:SetBackdropColors(capPopup, { 0.06, 0.14, 0.08, 0.97 }, { 0.35, 0.92, 0.48, 1.0 })
+        capPopup.title:SetTextColor(0.35, 1.0, 0.50)
+        capPopup.trainersBtn:Hide()
+    else
+        ns.UI:SetBackdropColors(capPopup, ns.UI.COLORS.bg, ns.UI.COLORS.gold)
+        capPopup.title:SetTextColor(1.0, 0.85, 0.30)
+        capPopup.trainersBtn:Show()
+    end
+    UpdateCapPopupDismissText()
+    capPopup:Show()
+
+    if PlaySound and SOUNDKIT then
+        local soundID = (item.kind == "congrats300") and (SOUNDKIT.LEVELUP or 888) or (SOUNDKIT.READY_CHECK or 8960)
+        pcall(PlaySound, soundID)
+    end
+end
+
+local function EnqueueCapPopup(entry)
+    if capPopup and capPopup:IsShown() and capPopup._profName == entry.profName and capPopup._kind == entry.kind then
+        return
+    end
+    for _, q in ipairs(capPopupQueue) do
+        if q.profName == entry.profName and q.kind == entry.kind then
+            return
+        end
+    end
+    table.insert(capPopupQueue, entry)
+    ShowNextCapPopup()
+end
+
+local function CheckProfessionCapNotifications(isLoginCheck)
     if not Professions._enabled then return end
+    local db = EnsureCapNotifyDB()
+    local profs = GetMyProfessions()
+
+    if isLoginCheck and #profs == 0 and not Professions._loginRetryDone then
+        Professions._loginRetryDone = true
+        if C_Timer and C_Timer.After then
+            C_Timer.After(3, function() CheckProfessionCapNotifications(true) end)
+        end
+        return
+    end
+
+    for _, p in ipairs(profs) do
+        local name = p.name
+        local skill = p.skill or 0
+        local maxSkill = p.maxSkill or 0
+        local icon = p.icon
+        if name and maxSkill > 0 then
+            if skill < 250 and db.congrats300[name] then
+                db.congrats300[name] = nil
+            end
+
+            if skill >= 300 then
+                sessionCapNotified[name] = nil
+                if isLoginCheck then
+                    db.congrats300[name] = true
+                elseif not db.congrats300[name] and loginBaselineDone then
+                    db.congrats300[name] = true
+                    ns:Print(string.format("|cff44ff66Congratulations!|r You reached |cffffd700300|r in |cffe6c052%s|r!", name))
+                    EnqueueCapPopup({
+                        kind = "congrats300",
+                        profName = name,
+                        icon = icon,
+                        title = string.format("Congratulations! %s %d!", name, skill),
+                        body = string.format("You have mastered %s and reached maximum skill (%d / %d)! Well done!", name, skill, maxSkill),
+                    })
+                end
+            elseif maxSkill < 300 and skill >= maxSkill then
+                if sessionCapNotified[name] ~= maxSkill then
+                    sessionCapNotified[name] = maxSkill
+                    local nextRank, nextCap = GetNextTierLabel(maxSkill)
+                    local nextStr = nextRank and string.format("%s (%d)", nextRank, nextCap) or "the next tier"
+                    local title, body
+                    if isLoginCheck then
+                        title = string.format("Reminder: %s Capped (%d / %d)", name, skill, maxSkill)
+                        body = string.format("Your %s skill is at its current max (%d / %d). Train %s to continue leveling.\n\nVisit the Trainers tab for %s in JimJim for trainer locations.", name, skill, maxSkill, nextStr, name)
+                    else
+                        title = string.format("%s Max Reached (%d / %d)!", name, skill, maxSkill)
+                        body = string.format("You have reached the max for your current tier of %s! Train %s to keep leveling.\n\nVisit the Trainers tab for %s in JimJim for trainer locations.", name, nextStr, name)
+                    end
+                    EnqueueCapPopup({
+                        kind = isLoginCheck and "reminder" or "cap",
+                        profName = name,
+                        icon = icon,
+                        title = title,
+                        body = body,
+                    })
+                end
+            else
+                sessionCapNotified[name] = nil
+                if capPopup and capPopup:IsShown() and capPopup._profName == name and capPopup._kind ~= "congrats300" then
+                    capPopup:Hide()
+                    ShowNextCapPopup()
+                end
+            end
+        end
+    end
+
+    if isLoginCheck then
+        loginBaselineDone = true
+    end
+end
+
+local lootFrame = CreateFrame("Frame")
+lootFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
+    if not Professions._enabled then return end
+    if event == "PLAYER_ENTERING_WORLD" then
+        local isInitialLogin, isReloadingUi = arg1, arg2
+        if not loginBaselineDone and (isInitialLogin or isReloadingUi) then
+            if C_Timer and C_Timer.After then
+                C_Timer.After(2.5, function() CheckProfessionCapNotifications(true) end)
+            else
+                CheckProfessionCapNotifications(true)
+            end
+        end
+        return
+    end
     if event == "BAG_UPDATE_DELAYED" or event == "SKILL_LINES_CHANGED" or event == "ZONE_CHANGED_NEW_AREA" or event == "ZONE_CHANGED" then
         if profFrame and profFrame:IsShown() then
             if activeSubTab == "CRAFTING" then RefreshCraftingView()
@@ -2485,8 +2717,12 @@ lootFrame:SetScript("OnEvent", function(_, event, msg)
         if (event == "BAG_UPDATE_DELAYED" or event == "SKILL_LINES_CHANGED") and Professions._refreshSuggestions and ns.mainFrame and ns.mainFrame:IsShown() and ns.activeTab == "Suggestions" then
             Professions._refreshSuggestions()
         end
+        if event == "SKILL_LINES_CHANGED" then
+            CheckProfessionCapNotifications(false)
+        end
         return
     end
+    local msg = arg1
     if event ~= "CHAT_MSG_LOOT" or not farming.active then return end
     if issecretvalue and issecretvalue(msg) then return end
     if not msg or not msg:find("You receive", 1, true) then return end
@@ -2513,6 +2749,7 @@ lootFrame:SetScript("OnEvent", function(_, event, msg)
 end)
 
 function Professions:OnEnable()
+    lootFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
     lootFrame:RegisterEvent("CHAT_MSG_LOOT")
     lootFrame:RegisterEvent("BAG_UPDATE_DELAYED")
     lootFrame:RegisterEvent("SKILL_LINES_CHANGED")
@@ -2528,6 +2765,7 @@ end
 
 function Professions:OnDisable()
     lootFrame:UnregisterAllEvents()
+    if capPopup then capPopup:Hide() end
     if farming.active then
         farming.elapsedBeforePause = GetFarmElapsed()
         farming.active = false
