@@ -601,7 +601,9 @@ local function RefreshRecipesView()
 
         row._recipe = r
         local firstMat = r.mats and r.mats[1] and r.mats[1].id
-        local recIcon = (firstMat and ns:SafeGetItemIcon(firstMat)) or (ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[r.prof]) or 134400
+        local recIcon = (ns.GetRecipeIcon and ns:GetRecipeIcon(r.name, r.prof, r.itemID, firstMat))
+            or (firstMat and ns:SafeGetItemIcon(firstMat))
+            or (ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[r.prof]) or 134400
         row.iconHolder.tex:SetTexture(recIcon)
 
         local isSel = selectedRecipe and selectedRecipe.name == r.name and selectedRecipe.prof == r.prof
@@ -666,11 +668,13 @@ local function RefreshRecipesView()
             d.favBtn:SetScript("OnClick", function()
                 if ns.ToggleFavoriteRecipe then
                     local firstM = selectedRecipe.mats and selectedRecipe.mats[1] and selectedRecipe.mats[1].id
+                    local favIcon = (ns.GetRecipeIcon and ns:GetRecipeIcon(selectedRecipe.name, selectedRecipe.prof, selectedRecipe.itemID, firstM))
+                        or (firstM and ns:SafeGetItemIcon(firstM)) or nil
                     ns:ToggleFavoriteRecipe({
                         name = selectedRecipe.name, prof = selectedRecipe.prof,
                         mats = selectedRecipe.mats, source = selectedRecipe.source,
                         skill = selectedRecipe.skill, recipeID = selectedRecipe.recipeID,
-                        icon = firstM and ns:SafeGetItemIcon(firstM) or nil,
+                        icon = favIcon,
                     })
                     RefreshRecipesView()
                 end

@@ -341,6 +341,10 @@ local CRATE_ICONS = {
 }
 
 local function GetBlueprintIcon(bp)
+    local outID = ns.GetRecipeOutputItemID and ns:GetRecipeOutputItemID(bp.name)
+    if outID then
+        return ns:SafeGetItemIcon(outID)
+    end
     if bp.name:find("Campfire", 1, true) then return "Interface\\Icons\\Spell_Fire_Fire" end
     if bp.name:find("Tent", 1, true) then return "Interface\\Icons\\INV_Misc_Cape_11" end
     if bp.name:find("Bot", 1, true) then return "Interface\\Icons\\INV_Gizmo_08" end

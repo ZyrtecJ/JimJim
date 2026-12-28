@@ -12,20 +12,20 @@ local charRows, profMatrixRows, sendRows, cdRows, cdGuideRows = {}, {}, {}, {}, 
 
 local KNOWN_COOLDOWNS = {
     -- Alchemy Transmutes
-    { key = "arcanite",        label = "Transmute: Arcanite",              spellID = 17187, prof = "Alchemy",        cdText = "47h",  skill = 275, source = "Vendor: Alchemist Pestlezugg (Gadgetzan, Tanaris - 5g)", mats = { { id = 12359, name = "Thorium Bar", qty = 1 }, { id = 12363, name = "Arcane Crystal", qty = 1 } } },
-    { key = "undeath_water",   label = "Transmute: Undeath to Water",      spellID = 17565, prof = "Alchemy",        cdText = "24h",  skill = 275, source = "World Drop Recipe (AH)", mats = { { id = 12808, name = "Essence of Undeath", qty = 1 } } },
-    { key = "water_air",       label = "Transmute: Water to Air",          spellID = 17562, prof = "Alchemy",        cdText = "24h",  skill = 275, source = "Vendor: Magnus Frostwake (Caer Darrow, WPL)", mats = { { id = 7080, name = "Essence of Water", qty = 1 } } },
-    { key = "air_fire",        label = "Transmute: Air to Fire",           spellID = 17559, prof = "Alchemy",        cdText = "24h",  skill = 275, source = "Vendor: Argent Quartermaster (AD Honored)", mats = { { id = 7082, name = "Essence of Air", qty = 1 } } },
-    { key = "earth_water",     label = "Transmute: Earth to Water",        spellID = 17561, prof = "Alchemy",        cdText = "24h",  skill = 275, source = "Vendor: Meilosh (Felwood - Timbermaw Friendly)", mats = { { id = 7076, name = "Essence of Earth", qty = 1 } } },
-    { key = "fire_earth",      label = "Transmute: Fire to Earth",         spellID = 17560, prof = "Alchemy",        cdText = "24h",  skill = 275, source = "Vendor: Plugger Spazzring (Blackrock Depths)", mats = { { id = 7078, name = "Essence of Fire", qty = 1 } } },
-    { key = "earth_life",      label = "Transmute: Earth to Life",         spellID = 17563, prof = "Alchemy",        cdText = "24h",  skill = 275, source = "World Drop Recipe (AH)", mats = { { id = 7076, name = "Essence of Earth", qty = 1 } } },
-    { key = "life_earth",      label = "Transmute: Life to Earth",         spellID = 17564, prof = "Alchemy",        cdText = "24h",  skill = 275, source = "World Drop Recipe (AH)", mats = { { id = 12803, name = "Living Essence", qty = 1 } } },
-    { key = "water_undeath",   label = "Transmute: Water to Undeath",      spellID = 17566, prof = "Alchemy",        cdText = "24h",  skill = 275, source = "World Drop Recipe (AH)", mats = { { id = 7080, name = "Essence of Water", qty = 1 } } },
-    { key = "mithril_true",    label = "Transmute: Mithril to Truesilver", spellID = 11480, prof = "Alchemy",        cdText = "1h",   skill = 225, source = "Vendor: Alchemist Pestlezugg (Gadgetzan, Tanaris - can level 225-240!)", mats = { { id = 3860, name = "Mithril Bar", qty = 1 } } },
-    { key = "iron_gold",       label = "Transmute: Iron to Gold",          spellID = 11479, prof = "Alchemy",        cdText = "1h",   skill = 225, source = "Vendor: Alchemist Pestlezugg (Gadgetzan, Tanaris - can level 225-240!)", mats = { { id = 3575, name = "Iron Bar", qty = 1 } } },
+    { key = "arcanite",        label = "Transmute: Arcanite",              spellID = 17187, iconItemID = 12360, prof = "Alchemy",        cdText = "47h",  skill = 275, source = "Vendor: Alchemist Pestlezugg (Gadgetzan, Tanaris - 5g)", mats = { { id = 12359, name = "Thorium Bar", qty = 1 }, { id = 12363, name = "Arcane Crystal", qty = 1 } } },
+    { key = "undeath_water",   label = "Transmute: Undeath to Water",      spellID = 17565, iconItemID = 7080,  prof = "Alchemy",        cdText = "24h",  skill = 275, source = "World Drop Recipe (AH)", mats = { { id = 12808, name = "Essence of Undeath", qty = 1 } } },
+    { key = "water_air",       label = "Transmute: Water to Air",          spellID = 17562, iconItemID = 7082,  prof = "Alchemy",        cdText = "24h",  skill = 275, source = "Vendor: Magnus Frostwake (Caer Darrow, WPL)", mats = { { id = 7080, name = "Essence of Water", qty = 1 } } },
+    { key = "air_fire",        label = "Transmute: Air to Fire",           spellID = 17559, iconItemID = 7078,  prof = "Alchemy",        cdText = "24h",  skill = 275, source = "Vendor: Argent Quartermaster (AD Honored)", mats = { { id = 7082, name = "Essence of Air", qty = 1 } } },
+    { key = "earth_water",     label = "Transmute: Earth to Water",        spellID = 17561, iconItemID = 7080,  prof = "Alchemy",        cdText = "24h",  skill = 275, source = "Vendor: Meilosh (Felwood - Timbermaw Friendly)", mats = { { id = 7076, name = "Essence of Earth", qty = 1 } } },
+    { key = "fire_earth",      label = "Transmute: Fire to Earth",         spellID = 17560, iconItemID = 7076,  prof = "Alchemy",        cdText = "24h",  skill = 275, source = "Vendor: Plugger Spazzring (Blackrock Depths)", mats = { { id = 7078, name = "Essence of Fire", qty = 1 } } },
+    { key = "earth_life",      label = "Transmute: Earth to Life",         spellID = 17563, iconItemID = 12803, prof = "Alchemy",        cdText = "24h",  skill = 275, source = "World Drop Recipe (AH)", mats = { { id = 7076, name = "Essence of Earth", qty = 1 } } },
+    { key = "life_earth",      label = "Transmute: Life to Earth",         spellID = 17564, iconItemID = 7076,  prof = "Alchemy",        cdText = "24h",  skill = 275, source = "World Drop Recipe (AH)", mats = { { id = 12803, name = "Living Essence", qty = 1 } } },
+    { key = "water_undeath",   label = "Transmute: Water to Undeath",      spellID = 17566, iconItemID = 12808, prof = "Alchemy",        cdText = "24h",  skill = 275, source = "World Drop Recipe (AH)", mats = { { id = 7080, name = "Essence of Water", qty = 1 } } },
+    { key = "mithril_true",    label = "Transmute: Mithril to Truesilver", spellID = 11480, iconItemID = 6037,  prof = "Alchemy",        cdText = "1h",   skill = 225, source = "Vendor: Alchemist Pestlezugg (Gadgetzan, Tanaris - can level 225-240!)", mats = { { id = 3860, name = "Mithril Bar", qty = 1 } } },
+    { key = "iron_gold",       label = "Transmute: Iron to Gold",          spellID = 11479, iconItemID = 3577,  prof = "Alchemy",        cdText = "1h",   skill = 225, source = "Vendor: Alchemist Pestlezugg (Gadgetzan, Tanaris - can level 225-240!)", mats = { { id = 3575, name = "Iron Bar", qty = 1 } } },
 
     -- Tailoring
-    { key = "mooncloth",       label = "Mooncloth (at a Moonwell)",        spellID = 18560, prof = "Tailoring",      cdText = "96h (4d)", skill = 250, source = "Vendor: Qia (Everlook, Winterspring)", mats = { { id = 14256, name = "Felcloth", qty = 2 } } },
+    { key = "mooncloth",       label = "Mooncloth (at a Moonwell)",        spellID = 18560, iconItemID = 14342, prof = "Tailoring",      cdText = "96h (4d)", skill = 250, source = "Vendor: Qia (Everlook, Winterspring)", mats = { { id = 14256, name = "Felcloth", qty = 2 } } },
 
     -- Leatherworking
     { key = "saltshaker",      label = "Salt Shaker (Refined Deeprock Salt)", itemID = 15846, prof = "Leatherworking", cdText = "72h (3d)", skill = 250, source = "Crafted by Engineers (250) — converts 1x Deeprock Salt into Refined Deeprock Salt", mats = { { id = 15846, name = "Salt Shaker", qty = 1 }, { id = 8150, name = "Deeprock Salt", qty = 1 } } },
@@ -35,8 +35,8 @@ local KNOWN_COOLDOWNS = {
     { key = "cables_xl",       label = "Goblin Jumper Cables XL",          itemID = 18587,  prof = "Engineering",    cdText = "30m",  skill = 265, source = "Drop: Plugger Spazzring (Blackrock Depths)", mats = { { id = 15994, name = "Thorium Widget", qty = 2 }, { id = 16006, name = "Delicate Arcanite Converter", qty = 2 }, { id = 7910, name = "Star Ruby", qty = 2 } } },
 
     -- WoW Forever Camping Cooldowns
-    { key = "camp_placement",  label = "Forever: Camp Item Placement",     isCamp = true,   prof = "All Professions",cdText = "1h",   skill = 20,  source = "Placing any profession camp item near a Campfire puts your camp items on a 1-hr CD", mats = { { id = 4470, name = "Simple Wood", qty = 1 } } },
-    { key = "camp_tent",       label = "Forever: Camp Tent Rested XP",     isCamp = true,   prof = "Leatherworking", cdText = "1h",   skill = 20,  source = "Grants up to 5% of a level in Rested XP once per hour (tracked by 1-hr debuff)", mats = { { id = 2318, name = "Light Leather", qty = 5 } } },
+    { key = "camp_placement",  label = "Forever: Camp Item Placement",     isCamp = true, iconItemID = 279981, prof = "All Professions",cdText = "1h",   skill = 20,  source = "Placing any profession camp item near a Campfire puts your camp items on a 1-hr CD", mats = { { id = 4470, name = "Simple Wood", qty = 1 } } },
+    { key = "camp_tent",       label = "Forever: Camp Tent Rested XP",     isCamp = true, iconItemID = 279978, prof = "Leatherworking", cdText = "1h",   skill = 20,  source = "Grants up to 5% of a level in Rested XP once per hour (tracked by 1-hr debuff)", mats = { { id = 2318, name = "Light Leather", qty = 5 } } },
 }
 
 local function GetCharKey()
@@ -688,7 +688,14 @@ local function RefreshCooldownsTab(skipSnap)
             end
 
             ns.UI:ApplyBackdrop(row, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 6)
-            row.iconHolder.tex:SetTexture((ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[entry.prof]) or "Interface\\Icons\\Spell_Nature_TimeStop")
+            local cdIconID = nil
+            for _, kcd in ipairs(KNOWN_COOLDOWNS) do
+                if (entry.key and kcd.key == entry.key) or (entry.label and kcd.label == entry.label) then
+                    cdIconID = kcd.iconItemID or kcd.itemID
+                    break
+                end
+            end
+            row.iconHolder.tex:SetTexture((cdIconID and SafeGetItemIcon(cdIconID)) or (ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[entry.prof]) or "Interface\\Icons\\Spell_Nature_TimeStop")
             local cc = (RAID_CLASS_COLORS and RAID_CLASS_COLORS[entry.altClass]) or { r = 1, g = 0.85, b = 0.4 }
             row.char:SetText(entry.altName)
             row.char:SetTextColor(cc.r, cc.g, cc.b)
@@ -727,8 +734,8 @@ local function RefreshCooldownsTab(skipSnap)
             end
 
             ns.UI:ApplyBackdrop(row, ns.UI.COLORS.card, ns.UI.COLORS.borderSoft, 8)
-            local firstMatID = (cd.itemID) or (cd.mats and cd.mats[1] and cd.mats[1].id)
-            local cdIcon = (firstMatID and SafeGetItemIcon(firstMatID)) or (ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[cd.prof]) or "Interface\\Icons\\Spell_Nature_TimeStop"
+            local iconID = cd.iconItemID or cd.itemID or (cd.mats and cd.mats[1] and cd.mats[1].id)
+            local cdIcon = (iconID and SafeGetItemIcon(iconID)) or (ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[cd.prof]) or "Interface\\Icons\\Spell_Nature_TimeStop"
             row.iconHolder.tex:SetTexture(cdIcon)
 
             local myRec = JimJimDB and JimJimDB.alts and JimJimDB.alts[GetCharKey()]

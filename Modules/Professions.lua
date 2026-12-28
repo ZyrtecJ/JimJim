@@ -1470,7 +1470,12 @@ local function RefreshCraftingView()
                 favCraftRows[i] = r
             end
             local firstID = rec.mats and rec.mats[1] and rec.mats[1].id
-            r.iconHolder.tex:SetTexture(rec.icon or (firstID and SafeGetItemIcon(firstID)) or (ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[rec.prof]) or 134400)
+            local favIcon = (ns.GetRecipeIcon and ns:GetRecipeIcon(rec.name, rec.prof, rec.itemID, firstID))
+                or rec.icon
+                or (firstID and SafeGetItemIcon(firstID))
+                or (ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[rec.prof])
+                or 134400
+            r.iconHolder.tex:SetTexture(favIcon)
             r.title:SetText(string.format("|cffe6c052%s|r   |cff888888(%s)|r", rec.name, rec.prof or ""))
             local mp = {}
             for _, m in ipairs(rec.mats or {}) do
@@ -1597,7 +1602,15 @@ local function RefreshCraftingView()
         row._isPartial = isPartial
         local firstMatID = step.mats and step.mats[1] and step.mats[1].id
         local fallbackIcon = (isFishStep and ns.UI.PROF_ICONS and ns.UI.PROF_ICONS["Fishing"]) or (ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[selectedCraftProf]) or 134400
-        row.iconHolder.tex:SetTexture(firstMatID and SafeGetItemIcon(firstMatID) or fallbackIcon)
+        local stepIcon
+        if isFishStep then
+            stepIcon = (firstMatID and SafeGetItemIcon(firstMatID)) or fallbackIcon
+        else
+            stepIcon = (ns.GetRecipeIcon and ns:GetRecipeIcon(step.name, step.stepProf or selectedCraftProf, step.itemID, firstMatID))
+                or (firstMatID and SafeGetItemIcon(firstMatID))
+                or fallbackIcon
+        end
+        row.iconHolder.tex:SetTexture(stepIcon)
 
         local isSelected = (i == selectedStepIndex)
         local isDone, isCurrent
@@ -1633,7 +1646,7 @@ local function RefreshCraftingView()
             row.favBtn._favEntry = {
                 name = step.name, prof = favProf, mats = step.mats,
                 source = GetStepSourceText(step), skill = step.min,
-                icon = firstMatID and SafeGetItemIcon(firstMatID) or nil,
+                icon = stepIcon,
             }
             if isFav then
                 ns.UI:SetBackdropColors(row.favBtn, { 0.28, 0.21, 0.08, 0.95 }, ns.UI.COLORS.gold)

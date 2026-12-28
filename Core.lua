@@ -106,11 +106,15 @@ end
 function ns:SafeGetItemIcon(itemID)
     if not itemID then return 134400 end
     if C_Item and C_Item.GetItemIconByID then
-        return C_Item.GetItemIconByID(itemID) or 134400
+        local ic = C_Item.GetItemIconByID(itemID)
+        if ic and ic ~= 134400 then return ic end
     end
     if GetItemIcon then
-        return GetItemIcon(itemID) or 134400
+        local ic = GetItemIcon(itemID)
+        if ic and ic ~= 134400 then return ic end
     end
+    local _, _, _, _, _, _, _, _, _, tex = ns:SafeGetItemInfo(itemID)
+    if tex and tex ~= 134400 then return tex end
     return 134400
 end
 
@@ -124,6 +128,350 @@ function ns:RequestItemData(itemID)
     if itemID and C_Item and C_Item.RequestLoadItemDataByID then
         pcall(C_Item.RequestLoadItemDataByID, itemID)
     end
+end
+
+-- Real in-game crafted/output item IDs for Professions, Favorites, Codex, Legacy Points & Camping
+ns.RECIPE_OUTPUT_IDS = {
+    -- Blacksmithing
+    ["Rough Sharpening Stone"]      = 2862,
+    ["Rough Grinding Stone"]        = 3470,
+    ["Copper Bracers"]              = 2853,
+    ["Copper Chain Belt"]           = 2851,
+    ["Coarse Sharpening Stone"]     = 2863,
+    ["Coarse Grinding Stone"]       = 3478,
+    ["Runed Copper Belt"]           = 2854,
+    ["Rough Bronze Leggings"]       = 2865,
+    ["Rough Bronze Boots"]          = 6350,
+    ["Rough Bronze Shoulders"]      = 2868,
+    ["Patterned Bronze Bracers"]    = 2869,
+    ["Heavy Grinding Stone"]        = 3486,
+    ["Silvered Bronze Shoulders"]   = 3481,
+    ["Silvered Bronze Boots"]       = 3482,
+    ["Bronze Warhammer"]            = 3487,
+    ["Silvered Bronze Gauntlets"]   = 3483,
+    ["Golden Rod"]                  = 11128,
+    ["Green Iron Bracers"]          = 3835,
+    ["Solid Grinding Stone"]        = 7966,
+    ["Solid Sharpening Stone"]      = 7964,
+    ["Solid Weightstone"]           = 7965,
+    ["Golden Scale Bracers"]        = 6040,
+    ["Mithril Plate Pants"]         = 7921,
+    ["Mithril Spurs"]               = 7969,
+    ["Heavy Mithril Axe"]           = 7941,
+    ["Mithril Coif"]                = 7922,
+    ["Heavy Mithril Boots"]         = 7936,
+    ["Big Black Mace"]              = 7945,
+    ["Dazzling Mithril Rapier"]     = 7944,
+    ["Runed Mithril Hammer"]        = 7946,
+    ["Imperial Plate Belt"]         = 12424,
+    ["Imperial Plate Bracers"]      = 12425,
+    ["Imperial Plate Boots"]        = 12426,
+    ["Imperial Plate Leggings"]     = 12429,
+    ["Dense Sharpening Stone"]      = 12404,
+    ["Dense Weightstone"]           = 12643,
+    ["Thorium Belt"]                = 12406,
+    ["Thorium Bracers"]             = 12408,
+    ["Thorium Leggings"]            = 12414,
+    ["Radiant Boots"]               = 12419,
+    ["Radiant Leggings"]            = 12420,
+    ["Lionheart Helm"]              = 12640,
+    ["Arcanite Reaper"]             = 12784,
+
+    -- Engineering
+    ["Rough Blasting Powder"]       = 4357,
+    ["Rough Dynamite"]              = 4358,
+    ["Handful of Copper Bolts"]     = 4359,
+    ["Copper Tube"]                 = 4361,
+    ["Arclight Spanner"]            = 6219,
+    ["Gyromatic Micro-Adjustor"]    = 10498,
+    ["Rough Copper Bomb"]           = 4360,
+    ["Coarse Blasting Powder"]      = 4364,
+    ["Coarse Dynamite"]             = 4365,
+    ["Silver Contact"]              = 4404,
+    ["Flying Tiger Goggles"]        = 4368,
+    ["Bronze Tube"]                 = 4371,
+    ["Small Bronze Bomb"]           = 4374,
+    ["Standard Scope"]              = 4406,
+    ["Heavy Blasting Powder"]       = 4377,
+    ["Heavy Dynamite"]              = 4378,
+    ["Whirring Bronze Gizmo"]       = 4375,
+    ["Bronze Framework"]            = 4382,
+    ["Explosive Sheep"]             = 4384,
+    ["Solid Blasting Powder"]       = 10505,
+    ["Iron Grenade"]                = 4390,
+    ["Mithril Tube"]                = 10559,
+    ["Unstable Trigger"]            = 10560,
+    ["Mithril Casing"]              = 10561,
+    ["Mithril Frag Bomb"]           = 10514,
+    ["Hi-Explosive Bomb"]           = 10562,
+    ["Dense Blasting Powder"]       = 15992,
+    ["Thorium Widget"]              = 15994,
+    ["Thorium Grenade"]             = 15993,
+    ["Thorium Tube"]                = 16000,
+    ["Thorium Shells"]              = 15997,
+
+    -- Tailoring
+    ["Bolt of Linen Cloth"]         = 2996,
+    ["Linen Belt"]                  = 7026,
+    ["Brown Linen Pants"]           = 4343,
+    ["Heavy Linen Gloves"]          = 4307,
+    ["Reinforced Linen Cape"]       = 2580,
+    ["Bolt of Woolen Cloth"]        = 2997,
+    ["Woolen Cape"]                 = 2584,
+    ["Double-stitched Woolen Shoulders"] = 4314,
+    ["Gray Woolen Shirt"]           = 2587,
+    ["Bolt of Silk Cloth"]          = 4305,
+    ["Azure Silk Hood"]             = 7048,
+    ["Silk Headband"]               = 7050,
+    ["Small Silk Pack"]             = 4245,
+    ["Bolt of Mageweave"]           = 4339,
+    ["Crimson Silk Vest"]           = 7058,
+    ["Crimson Silk Pantaloons"]     = 7062,
+    ["Black Mageweave Leggings"]    = 9999,
+    ["Black Mageweave Shoulders"]   = 10028,
+    ["Bolt of Runecloth"]           = 14048,
+    ["Red Mageweave Bag"]           = 10050,
+    ["Brightcloth Cloak"]           = 14103,
+    ["Runecloth Belt"]              = 13856,
+    ["Runecloth Gloves"]            = 13863,
+    ["Runecloth Bag"]               = 14046,
+    ["Runecloth Headband"]          = 13866,
+    ["Runecloth Cuffs"]             = 254123,
+    ["Runecloth Shoulders"]         = 13867,
+    ["Wizardweave Turban"]          = 14130,
+    ["Mooncloth"]                   = 14342,
+    ["Swarmtender's Cord"]          = 275608,
+    ["Swarmtender's Footpads"]      = 275609,
+    ["Swarmtender's Gloves"]        = 275607,
+    ["Venomspew Cord"]              = 275605,
+    ["Venomspew Footpads"]          = 275606,
+    ["Venomspew Gloves"]            = 275604,
+
+    -- Leatherworking
+    ["Light Armor Kit"]             = 2304,
+    ["Light Leather"]               = 2318,
+    ["Heavy Leather"]               = 4234,
+    ["Handstitched Leather Cloak"]  = 7276,
+    ["Embossed Leather Gloves"]     = 4239,
+    ["Embossed Leather Pants"]      = 4242,
+    ["Cured Light Hide"]            = 4231,
+    ["Fine Leather Belt"]           = 4246,
+    ["Cured Medium Hide"]           = 4233,
+    ["Cured Heavy Hide"]            = 4236,
+    ["Dark Leather Boots"]          = 2315,
+    ["Dark Leather Belt"]           = 4249,
+    ["Dark Leather Pants"]          = 5961,
+    ["Hillman's Cloak"]             = 3719,
+    ["Hillman's Leather Gloves"]    = 4247,
+    ["Medium Armor Kit"]            = 2313,
+    ["Heavy Armor Kit"]             = 4265,
+    ["Thick Armor Kit"]             = 8173,
+    ["Barbaric Shoulders"]          = 5964,
+    ["Barbaric Leggings"]           = 5963,
+    ["Barbaric Harness"]            = 5739,
+    ["Guardian Gloves"]             = 5966,
+    ["Nightscape Tunic"]            = 8175,
+    ["Nightscape Headband"]         = 8176,
+    ["Nightscape Pants"]            = 8193,
+    ["Rugged Armor Kit"]            = 15564,
+    ["Wicked Leather Bracers"]      = 15084,
+    ["Wicked Leather Gauntlets"]    = 15083,
+    ["Wicked Leather Headband"]     = 15086,
+    ["Wicked Leather Belt"]         = 15088,
+    ["Runic Leather Headband"]      = 15094,
+    ["Blue Suede Shoes"]            = 252467,
+    ["Blue Suede Bracers"]          = 252559,
+    ["Blue Suede Shoulders"]        = 252554,
+    ["Blue Suede Hat"]              = 252482,
+    ["Tooled Leather Boots"]        = 252545,
+    ["Tooled Leather Bracers"]      = 252557,
+
+    -- Alchemy
+    ["Minor Healing Potion"]        = 118,
+    ["Elixir of Minor Force"]       = 2457,
+    ["Elixir of Minor Defense"]     = 5997,
+    ["Minor Mana Potion"]           = 2455,
+    ["Lesser Healing Potion"]       = 858,
+    ["Elixir of Minor Fortitude"]   = 2458,
+    ["Rage Potion"]                 = 5631,
+    ["Blackmouth Oil"]              = 6370,
+    ["Elixir of Wisdom"]            = 3383,
+    ["Elixir of Water Breathing"]   = 5996,
+    ["Healing Potion"]              = 929,
+    ["Lesser Mana Potion"]          = 3385,
+    ["Elixir of Lesser Agility"]    = 3390,
+    ["Fire Oil"]                    = 6371,
+    ["Elixir of Fire Power"]        = 6373,
+    ["Greater Healing Potion"]      = 1710,
+    ["Mana Potion"]                 = 3827,
+    ["Elixir of Agility"]           = 8949,
+    ["Nature Protection Potion"]    = 6052,
+    ["Philosopher's Stone"]         = 9149,
+    ["Elixir of Detect Demon"]      = 9233,
+    ["Elixir of Greater Intellect"] = 9179,
+    ["Stonescale Oil"]              = 13423,
+    ["Elixir of Greater Defense"]   = 13445,
+    ["Elixir of Superior Defense"]  = 13445,
+    ["Superior Mana Potion"]        = 13443,
+    ["Major Healing Potion"]        = 13446,
+    ["Transmute: Arcanite"]         = 12360,
+    ["Transmute Arcanite"]          = 12360,
+    ["Flask of the Titans"]         = 13510,
+
+    -- First Aid
+    ["Linen Bandage"]               = 1251,
+    ["Heavy Linen Bandage"]         = 2581,
+    ["Wool Bandage"]                = 3530,
+    ["Anti-Venom"]                  = 6452,
+    ["Simple Poultice"]             = 255716,
+    ["Heavy Wool Bandage"]          = 3531,
+    ["Expert First Aid - Under Wraps"] = 16084,
+    ["Silk Bandage"]                = 6450,
+    ["Heavy Silk Bandage"]          = 6451,
+    ["Mageweave Bandage"]           = 8544,
+    ["Heavy Mageweave Bandage"]     = 8545,
+    ["Runecloth Bandage"]           = 14529,
+    ["Heavy Runecloth Bandage"]     = 14530,
+
+    -- Enchanting
+    ["Runed Copper Rod"]            = 6218,
+    ["Runed Silver Rod"]            = 6339,
+    ["Runed Golden Rod"]            = 11130,
+    ["Runed Truesilver Rod"]        = 11145,
+    ["Runed Arcanite Rod"]          = 16207,
+    ["Lesser Magic Wand"]           = 11287,
+    ["Greater Magic Wand"]          = 11288,
+    ["Minor Mana Oil"]              = 20745,
+    ["Lesser Wizard Oil"]           = 20746,
+    ["Lesser Mana Oil"]             = 20747,
+    ["Wizard Oil"]                  = 20750,
+
+    -- Cooking & Books
+    ["Brilliant Smallfish"]         = 6290,
+    ["Slitherskin Mackerel"]        = 787,
+    ["Charred Wolf Meat"]           = 2679,
+    ["Roasted Boar Meat"]           = 2681,
+    ["Smoked Bear Meat"]            = 6890,
+    ["Boiled Clams"]                = 5525,
+    ["Coyote Steak"]                = 2684,
+    ["Longjaw Mud Snapper"]         = 4592,
+    ["Rainbow Fin Albacore"]        = 5095,
+    ["Crab Cake"]                   = 2683,
+    ["Dry Pork Ribs"]               = 2687,
+    ["Bristle Whisker Catfish"]     = 4593,
+    ["Expert Cookbook"]             = 16072,
+    ["Expert Fishing - The Bass and You"] = 16083,
+    ["Lean Wolf Steak"]             = 12209,
+    ["Curiously Tasty Omelet"]      = 3665,
+    ["Goblin Deviled Clams"]        = 5527,
+    ["Roast Raptor"]                = 12210,
+    ["Mithril Headed Trout"]        = 8364,
+    ["Mithril Head Trout"]          = 8364,
+    ["Spotted Yellowtail"]          = 6887,
+    ["Filet of Redgill"]            = 13930,
+    ["Nightfin Soup"]               = 13931,
+
+    -- WoW Forever Camping Items & Stations
+    ["Basic Campfire Kit"]          = 279981,
+    ["Journeyman Campfire Kit"]     = 279961,
+    ["Expert Campfire Kit"]         = 279974,
+    ["Cookie's Feast"]              = 279957,
+    ["Iron Oven"]                   = 279982,
+    ["Mana Well"]                   = 279956,
+    ["Fermenter"]                   = 279970,
+    ["Alchemy Laboratory"]          = 279990,
+    ["Sharpening Wheel"]            = 279944,
+    ["Anvil"]                       = 279988,
+    ["Master Forge"]                = 279955,
+    ["Enchanted Lute"]              = 279976,
+    ["Arcane Salvager"]             = 279985,
+    ["Arcane Forge"]                = 279987,
+    ["Reagent Bot"]                 = 279950,
+    ["Repair Bot"]                  = 279949,
+    ["Anarchist's Workbench"]       = 279989,
+    ["Camp Tent"]                   = 279978,
+    ["Tanning Rack"]                = 279941,
+    ["Sewing Machine"]              = 279945,
+    ["Faction Banner"]              = 279973,
+    ["Spinning Wheel"]              = 279943,
+    ["Loom"]                        = 279959,
+    ["Incense Candle"]              = 279962,
+    ["Greenhouse"]                  = 279964,
+    ["Seed Hybridizer"]             = 279947,
+    ["Lodestone"]                   = 279960,
+    ["Rock Garden"]                 = 279948,
+    ["Molten Foundry"]              = 279952,
+    ["Camp Chair"]                  = 279979,
+    ["Field Guide"]                 = 279969,
+    ["Trapper's Workbench"]         = 279938,
+    ["First Aid Kit"]               = 279968,
+    ["Toxin Study"]                 = 279940,
+    ["Plague Doctor's Laboratory"]  = 279951,
+    ["Fish Bowl"]                   = 279967,
+    ["Fishing Rack"]                = 279965,
+    ["Fishing Hut"]                 = 279966,
+}
+
+local recipeOutputLower = nil
+function ns:GetRecipeOutputItemID(name)
+    if type(name) ~= "string" or name == "" then return nil end
+    local direct = ns.RECIPE_OUTPUT_IDS[name]
+    if direct then return direct end
+
+    if not recipeOutputLower then
+        recipeOutputLower = {}
+        for k, v in pairs(ns.RECIPE_OUTPUT_IDS) do
+            recipeOutputLower[string.lower(k)] = v
+        end
+    end
+
+    local clean = strtrim and strtrim(name) or name:match("^%s*(.-)%s*$")
+    clean = clean:gsub("^%[Prep Craft%]%s*", "")
+    clean = clean:gsub("^Camp Station:%s*", "")
+    clean = clean:gsub("^Recipe:%s*", "")
+    while true do
+        local stripped = clean:gsub("%s*%([^)]*%)%s*$", "")
+        if stripped == clean then break end
+        clean = stripped
+    end
+    clean = strtrim and strtrim(clean) or clean:match("^%s*(.-)%s*$")
+
+    local found = ns.RECIPE_OUTPUT_IDS[clean] or recipeOutputLower[string.lower(clean)]
+    if found then return found end
+
+    -- Handle slash alternatives such as "Swarmtender's / Venomspew Gloves"
+    local a, rest = clean:match("^([^/]+)%s*/%s*%S+%s+(.+)$")
+    if a and rest then
+        local first = (strtrim and strtrim(a) or a:match("^%s*(.-)%s*$")) .. " " .. rest
+        found = ns.RECIPE_OUTPUT_IDS[first] or recipeOutputLower[string.lower(first)]
+        if found then return found end
+    end
+
+    return nil
+end
+
+function ns:GetRecipeIcon(name, profName, explicitItemID, fallbackMatID)
+    if explicitItemID then
+        return ns:SafeGetItemIcon(explicitItemID)
+    end
+    local outID = ns:GetRecipeOutputItemID(name)
+    if outID then
+        return ns:SafeGetItemIcon(outID)
+    end
+    if type(name) == "string" then
+        if name:match("^Enchant ") then
+            return 135913
+        end
+        if name:find("Artisan Quest:", 1, true)
+            or name:find("Artisan Fishing Quest:", 1, true)
+            or name:find("Artisan Enchanting:", 1, true) then
+            return (ns.UI and ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[profName]) or 134400
+        end
+    end
+    if fallbackMatID then
+        return ns:SafeGetItemIcon(fallbackMatID)
+    end
+    return (ns.UI and ns.UI.PROF_ICONS and ns.UI.PROF_ICONS[profName]) or 134400
 end
 
 local PROF_SKILL_LINE_IDS = {

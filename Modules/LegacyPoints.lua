@@ -1223,8 +1223,11 @@ RefreshLegacyUI = function()
         end
 
         row._step = st
-        local iconID = (st.meta and st.meta.id) or (st.mats[1] and st.mats[1].id)
-        row.iconHolder.tex:SetTexture(iconID and ns:SafeGetItemIcon(iconID) or 134400)
+        local iconTex = (st.meta and st.meta.id and ns:SafeGetItemIcon(st.meta.id))
+            or (ns.GetRecipeIcon and ns:GetRecipeIcon(st.name, selectedProf, nil, st.mats[1] and st.mats[1].id))
+            or (st.mats[1] and st.mats[1].id and ns:SafeGetItemIcon(st.mats[1].id))
+            or 134400
+        row.iconHolder.tex:SetTexture(iconTex)
         local tag = ""
         if st.isRequiredTool then
             tag = " |cffffcc33[Required Tool]|r"
