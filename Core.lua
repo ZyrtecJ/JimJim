@@ -994,6 +994,125 @@ function ns:SetModuleEnabled(key, state)
     return true
 end
 
+-- Peer-to-peer version checker (Guild / Party / Raid / Instance Chat)
+local VERSION_PREFIX = "JJVER"
+ns.newerVersion = nil
+local versionAnnounced = {}
+local lastBroadcastAt = {}
+local lastReplyAt = {}
+
+local function ParseSemver(v, allowSuffix)
+    if type(v) ~= "string" then return nil end
+    local clean = v:gsub("^[vV]", "")
+    local nums, rest = clean:match("^([%d%.]+)(.*)$")
+    if not nums or (rest ~= "" and not allowSuffix) then return nil end
+    local parts = {}
+    for n in nums:gmatch("%d+") do
+        parts[#parts + 1] = tonumber(n)
+    end
+    return #parts > 0 and parts or nil
+end
+
+function ns:IsNewerVersion(remoteVer, localVer)
+    local a = ParseSemver(remoteVer, false)
+    local b = ParseSemver(localVer or ns.version, true)
+    if not a or not b then return false end
+    for i = 1, math.max(#a, #b) do
+        local x = a[i] or 0
+        local y = b[i] or 0
+        if x ~= y then return x > y end
+    end
+    return false
+end
+
+function ns:NotifyNewerVersion(remoteVer, silent)
+    if not ns:IsNewerVersion(remoteVer, ns.version) then return false end
+    local clean = tostring(remoteVer):gsub("^[vV]", "")
+    if not ns.newerVersion or ns:IsNewerVersion(clean, ns.newerVersion) then
+        ns.newerVersion = clean
+    end
+    if JimJimDB then
+        JimJimDB.seenNewerVersion = ns.newerVersion
+    end
+    if ns.UpdateVersionBadge then
+        ns:UpdateVersionBadge()
+    end
+    if not silent and not versionAnnounced[ns.newerVersion] then
+        versionAnnounced[ns.newerVersion] = true
+        ns:Print(string.format("|cff44ff66New version available (v%s)!|r You are running v%s — update via WoWUp or GitHub (ZyrtecJ/JimJim).", ns.newerVersion, ns.version))
+    end
+    return true
+end
+
+local function SendVersionMsg(msg, dist, target)
+    if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return end
+    pcall(C_ChatInfo.SendAddonMessage, VERSION_PREFIX, msg, dist, target)
+end
+
+function ns:BroadcastVersionCheck(force)
+    local now = (GetTime and GetTime()) or 0
+    local msg = "Q|" .. ns.version
+    local channels = {}
+
+    if IsInGuild and IsInGuild() then
+        table.insert(channels, "GUILD")
+    end
+    if IsInGroup and LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then
+        table.insert(channels, "INSTANCE_CHAT")
+    elseif IsInRaid and IsInRaid() then
+        table.insert(channels, "RAID")
+    elseif IsInGroup and IsInGroup() then
+        table.insert(channels, "PARTY")
+    end
+
+    for _, dist in ipairs(channels) do
+        local last = lastBroadcastAt[dist] or 0
+        if force or (now - last >= 60) then
+            lastBroadcastAt[dist] = now
+            SendVersionMsg(msg, dist)
+        end
+    end
+end
+
+local verFrame = CreateFrame("Frame")
+verFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
+    if event == "CHAT_MSG_ADDON" then
+        local prefix, msg, dist, sender = arg1, arg2, arg3, arg4
+        if prefix ~= VERSION_PREFIX then return end
+        if issecretvalue and (issecretvalue(msg) or issecretvalue(sender)) then return end
+        if type(msg) ~= "string" then return end
+
+        local myName = UnitName and UnitName("player")
+        local shortSender = (sender and Ambiguate and Ambiguate(sender, "short")) or sender
+        if myName and shortSender == myName then return end
+
+        local tag, ver = msg:match("^([QV])|(.+)$")
+        if not tag or not ver then return end
+
+        if ns:IsNewerVersion(ver, ns.version) then
+            ns:NotifyNewerVersion(ver, false)
+        elseif tag == "Q" and ParseSemver(ns.version, false) and ns:IsNewerVersion(ns.version, ver) then
+            local now = (GetTime and GetTime()) or 0
+            local throttleKey = (dist == "WHISPER" and shortSender) or dist or "GUILD"
+            if (now - (lastReplyAt[throttleKey] or 0)) >= 120 then
+                lastReplyAt[throttleKey] = now
+                if dist == "WHISPER" and sender then
+                    SendVersionMsg("V|" .. ns.version, "WHISPER", sender)
+                else
+                    SendVersionMsg("V|" .. ns.version, dist)
+                end
+            end
+        end
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        local isInitialLogin, isReloadingUi = arg1, arg2
+        if (isInitialLogin or isReloadingUi) and C_Timer and C_Timer.After then
+            C_Timer.After(8, function() ns:BroadcastVersionCheck(false) end)
+        end
+    elseif event == "GROUP_ROSTER_UPDATE" then
+        ns:BroadcastVersionCheck(false)
+    end
+end)
+
 local eventFrame = CreateFrame("Frame")
 eventFrame:RegisterEvent("ADDON_LOADED")
 eventFrame:RegisterEvent("PLAYER_LOGIN")
@@ -1020,6 +1139,21 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         end
 
         if ns.InitUI then ns:InitUI() end
+
+        if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
+            pcall(C_ChatInfo.RegisterAddonMessagePrefix, VERSION_PREFIX)
+        end
+        verFrame:RegisterEvent("CHAT_MSG_ADDON")
+        verFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+        verFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
+
+        if JimJimDB.seenNewerVersion and ns:IsNewerVersion(JimJimDB.seenNewerVersion, ns.version) then
+            ns:NotifyNewerVersion(JimJimDB.seenNewerVersion, false)
+        else
+            JimJimDB.seenNewerVersion = nil
+        end
+        if ns.UpdateVersionBadge then ns:UpdateVersionBadge() end
+
         eventFrame:UnregisterEvent("PLAYER_LOGIN")
 
     elseif event == "TIME_PLAYED_MSG" then
@@ -1066,6 +1200,14 @@ SlashCmdList["JIMJIM"] = function(msg)
         if ns:IsModuleEnabled("Professions") and ns.OpenProfessionTrainers then
             ns:OpenProfessionTrainers(rest)
         else ns:Print("Professions module is disabled in Settings.") end
+        return
+    elseif cmd == "version" or cmd == "ver" then
+        if ns.newerVersion and ns:IsNewerVersion(ns.newerVersion, ns.version) then
+            ns:Print(string.format("|cff44ff66New version available (v%s)!|r Installed: v%s — update via WoWUp or GitHub (ZyrtecJ/JimJim).", ns.newerVersion, ns.version))
+        else
+            ns:Print("Running v" .. ns.version .. " — checking guild/group for newer versions...")
+        end
+        ns:BroadcastVersionCheck(true)
         return
     elseif cmd == "help" then
         ns:Print("Commands: |cffe6c052/jj|r (Main Window) | |cffe6c052/jj trainers [prof]|r (Profession Trainers) | |cffe6c052/jj legacy [150|225|300]|r (Legacy Point Shortcuts) | |cffe6c052/jj list|r (Shopping List) | |cffe6c052/jj board|r (Message Board) | |cffe6c052/jj fish|r (Fishing Bar) | |cffe6c052/jj farm|r (Farming Session) | |cffe6c052/jj config|r | |cffe6c052/jj status|r")

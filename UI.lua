@@ -192,6 +192,7 @@ local function BuildSettingsTab(parent)
     sub:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -6)
     sub:SetText("Version " .. ns.version .. "   •   Slash commands: /jj  |  /jj config  |  /jj status  |  /jj toggle <module>")
     sub:SetTextColor(0.7, 0.7, 0.7)
+    ns.settingsVersionSub = sub
 
     local leftCard = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate")
     leftCard:SetPoint("TOPLEFT", sub, "BOTTOMLEFT", 0, -14)
@@ -476,6 +477,7 @@ local function BuildSettingsTab(parent)
         SyncMinimapCheckboxState()
         ttCB:SetChecked(JimJimDB.lootAdvisorTooltips ~= false)
         SyncQuestXPCheckboxState()
+        if ns.UpdateVersionBadge then ns:UpdateVersionBadge() end
     end)
 
     return f
@@ -636,6 +638,31 @@ function ns:InitUI()
     local verText = header:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     verText:SetPoint("RIGHT", -36, 0)
     verText:SetText("v" .. ns.version)
+
+    local updateBadge = CreateFrame("Button", nil, header, BackdropTemplateMixin and "BackdropTemplate")
+    updateBadge:SetHeight(20)
+    updateBadge:SetPoint("RIGHT", verText, "LEFT", -10, 0)
+    ns.UI:ApplyBackdrop(updateBadge, { 0.10, 0.24, 0.12, 0.95 }, { 0.35, 0.88, 0.45, 0.95 }, 6)
+    updateBadge.txt = updateBadge:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    updateBadge.txt:SetPoint("CENTER")
+    updateBadge.txt:SetText("|cff55ff77New version available|r")
+    updateBadge:SetWidth(math.max(138, (updateBadge.txt:GetStringWidth() or 120) + 18))
+    updateBadge:Hide()
+    updateBadge:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
+        GameTooltip:SetText("New Version Available!", 0.35, 1.0, 0.45)
+        GameTooltip:AddLine("Installed: v" .. ns.version, 0.85, 0.85, 0.85)
+        GameTooltip:AddLine("Latest seen: v" .. (ns.newerVersion or "?"), 1.0, 0.88, 0.35)
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Update via WoWUp or GitHub (ZyrtecJ/JimJim).", 0.85, 0.85, 0.85, true)
+        GameTooltip:AddLine("Click to print the update link in chat.", 0.65, 0.85, 1.0)
+        GameTooltip:Show()
+    end)
+    updateBadge:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    updateBadge:SetScript("OnClick", function()
+        ns:Print("Update JimJim via WoWUp or download the latest release at: |cff66bbffhttps://github.com/ZyrtecJ/JimJim/releases|r")
+    end)
+    ns.headerUpdateBadge = updateBadge
 
     local closeBtn = CreateFrame("Button", nil, header, "UIPanelCloseButton")
     closeBtn:SetPoint("TOPRIGHT", 2, 2)
@@ -830,6 +857,9 @@ function ns:InitUI()
         mm:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_LEFT")
             GameTooltip:SetText("|cffe6c052JimJim|r v" .. ns.version)
+            if ns.newerVersion and ns.IsNewerVersion and ns:IsNewerVersion(ns.newerVersion, ns.version) then
+                GameTooltip:AddLine("New version available (v" .. ns.newerVersion .. ")!", 0.35, 1.0, 0.45)
+            end
             GameTooltip:AddLine("Left-Click: Toggle Main Window", 0.9, 0.9, 0.9)
             GameTooltip:AddLine("Right-Click: Toggle Message Board", 0.9, 0.9, 0.9)
             GameTooltip:AddLine("Shift+Click: Toggle Shopping List", 0.9, 0.9, 0.9)
@@ -845,7 +875,28 @@ function ns:InitUI()
 
     ns.mainFrame = f
     ns.contentArea = content
+    if ns.UpdateVersionBadge then ns:UpdateVersionBadge() end
     ns:SelectTab("Home")
+end
+
+function ns:UpdateVersionBadge()
+    local hasUpdate = ns.newerVersion and ns.IsNewerVersion and ns:IsNewerVersion(ns.newerVersion, ns.version)
+    if ns.headerUpdateBadge then
+        if hasUpdate then
+            ns.headerUpdateBadge.txt:SetText("|cff55ff77New version available (v" .. ns.newerVersion .. ")|r")
+            ns.headerUpdateBadge:SetWidth(math.max(150, (ns.headerUpdateBadge.txt:GetStringWidth() or 150) + 18))
+            ns.headerUpdateBadge:Show()
+        else
+            ns.headerUpdateBadge:Hide()
+        end
+    end
+    if ns.settingsVersionSub then
+        if hasUpdate then
+            ns.settingsVersionSub:SetText("Version " .. ns.version .. "  |cff55ff77(New version available: v" .. ns.newerVersion .. ")|r   •   Slash commands: /jj  |  /jj config  |  /jj status")
+        else
+            ns.settingsVersionSub:SetText("Version " .. ns.version .. "   •   Slash commands: /jj  |  /jj config  |  /jj status  |  /jj toggle <module>")
+        end
+    end
 end
 
 function ns:ShowMainWindow(tabKey)
